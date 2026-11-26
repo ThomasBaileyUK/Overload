@@ -8,13 +8,15 @@ import { viewProgress, viewExercise, viewSession } from './progress.js';
 import { viewBody, viewBodyForm, openBoditraxPrompt } from './body.js';
 import { viewFood } from './foodview.js';
 
+const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="lg-c"><path d="M0 0H100V37.3H58V49.3H40.8V61.4H25.7V100H0Z"/></clipPath></defs><circle cx="50" cy="50" r="50" fill="var(--accent)"/><circle cx="49.7" cy="49.5" r="31.4" fill="var(--bg)" clip-path="url(#lg-c)"/></svg>';
+
 // ---------- theme ----------
 function applyTheme() {
   const t = state.settings.theme;
   const root = document.documentElement;
   if (t === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0b0b0d' : '#f4f4f6');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0b0b0d' : '#f3f3f5');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
@@ -40,7 +42,7 @@ function viewToday() {
   const a = state.active;
   const greet = now.getHours() < 12 ? 'Morning' : now.getHours() < 18 ? 'Afternoon' : 'Evening';
   const backupDue = state.sessions.length >= 5 && (!state.lastBackup || now - new Date(state.lastBackup) > 30 * 864e5);
-  return `<header class="page-head home"><div><div class="eyebrow">${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greet}</h1></div>
+  return `<header class="page-head home"><div><div class="brand">${LOGO}<b>Overload</b></div><div class="eyebrow">${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greet}</h1></div>
     <button class="iconbtn" data-go="#/settings" aria-label="Settings">${icon('gear')}</button></header>
   ${a ? `<button class="card live" data-go="#/workout"><div><div class="eyebrow">In progress · ${fmtDur(Date.now() - a.start)}</div><div class="hero-t">${esc(a.name)}</div></div><span class="btn primary sm">Resume</span></button>` : ''}
   ${!hasSchedule ? `<div class="card hero"><div class="eyebrow">Get set up</div><div class="hero-t">When do you train?</div><p class="muted">Pick your days and AM / Lunch / PM. It repeats every week until you change it, and the app builds a split that fits your rest days.</p><button class="btn primary" data-go="#/schedule">Set my schedule</button></div>`
@@ -149,7 +151,7 @@ function viewSettings() {
   <h2 class="section">Install on iPhone</h2>
   <div class="card prose"><p>Open this page in <b>Safari</b> → tap <b>Share</b> → <b>Add to Home Screen</b>. It then opens full-screen like an app and works offline.</p></div>
   <button class="btn ghost danger-text wide mt" data-act="resetAll">Erase all data</button>
-  <p class="hint center">Overload · v1.0</p>`;
+  <p class="hint center">Overload · v1.1</p>`;
 }
 
 function download(name, text, type) {
@@ -256,6 +258,26 @@ draw();
 ensureTicker();
 requestPersist();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => {});
+  // when an update installs, reload once so the new version shows straight away (data is saved first)
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController || reloaded) return; reloaded = true; save(true); location.reload(); });
 }
+
+// iOS Home Screen apps: after the keyboard closes the viewport can stay shrunk, leaving a black band at the
+// bottom. Force WebKit to re-measure when that happens.
+let maxH = window.innerHeight;
+addEventListener('resize', () => { maxH = Math.max(maxH, window.innerHeight); });
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    const t = document.activeElement;
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if (window.innerHeight < maxH - 4) {
+      const y = window.scrollY;
+      document.body.style.display = 'none'; void document.body.offsetHeight; document.body.style.display = '';
+      window.scrollTo(0, y);
+    }
+  }, 150);
+});
 window.__overload = { state, actions };

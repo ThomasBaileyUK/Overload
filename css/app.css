@@ -1,10 +1,10 @@
 :root {
   color-scheme: light;
   --bg: #f3f3f5; --card: #ffffff; --card2: #f7f7f9; --text: #121214; --muted: #6b6b74; --line: rgba(10,10,20,.09);
-  --chip: #ececf0; --accent: #ff5a1f; --accent-ink: #fff; --accent-soft: rgba(255,90,31,.12);
+  --chip: #ececf0; --accent: #0016F9; --accent-ink: #fff; --accent-soft: rgba(0,22,249,.09);
   --good: #1f8a4c; --bad: #d23c3c; --warn: #b7791f;
   --e-neg: #e5484d; --e-zero: #e2930b; --e-pos: #2f9e5f; --e-easy: #2f7fe0;
-  --series-1: #257de0; --grid: #e7e7e7; --axis: #c2c2c2; --tick: #666666;
+  --series-1: #0016F9; --grid: #e7e7e7; --axis: #c2c2c2; --tick: #666666;
   --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
   --r: 18px; --tabh: 64px;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
@@ -13,24 +13,25 @@
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
     --bg: #0b0b0d; --card: #161619; --card2: #1d1d21; --text: #f1f1f4; --muted: #9a9aa4; --line: rgba(255,255,255,.08);
-    --chip: #24242a; --accent: #ff6a32; --accent-soft: rgba(255,106,50,.16);
+    --chip: #24242a; --accent: #4a5bff; --accent-soft: rgba(74,91,255,.2);
     --good: #4cc27a; --bad: #ff6b6b; --warn: #f0b44c;
-    --series-1: #338ced; --grid: #2a2a2e; --axis: #474747; --tick: #9c9c9c;
+    --series-1: #6b78ff; --grid: #2a2a2e; --axis: #474747; --tick: #9c9c9c;
     --shadow: none;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b0b0d; --card: #161619; --card2: #1d1d21; --text: #f1f1f4; --muted: #9a9aa4; --line: rgba(255,255,255,.08);
-  --chip: #24242a; --accent: #ff6a32; --accent-soft: rgba(255,106,50,.16);
+  --chip: #24242a; --accent: #4a5bff; --accent-soft: rgba(74,91,255,.2);
   --good: #4cc27a; --bad: #ff6b6b; --warn: #f0b44c;
-  --series-1: #338ced; --grid: #2a2a2e; --axis: #474747; --tick: #9c9c9c;
+  --series-1: #6b78ff; --grid: #2a2a2e; --axis: #474747; --tick: #9c9c9c;
   --shadow: none;
 }
 
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); min-height: calc(100% + env(safe-area-inset-top)); }
+@media all and (display-mode: standalone) { html, body { min-height: 100vh; } }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif; overscroll-behavior-y: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 input, select, textarea { font: inherit; font-size: 16px; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; width: 100%; outline: none; -webkit-appearance: none; appearance: none; }
@@ -59,6 +60,9 @@ body.in-workout .view { padding-bottom: calc(var(--tabh) + var(--safe-b) + 110px
 .page-head { display: flex; align-items: center; gap: 12px; margin: 6px 0 16px; }
 .page-head h1 { flex: 1; }
 .page-head.home { align-items: flex-end; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.brand svg { width: 26px; height: 26px; }
+.brand b { font-size: 21px; font-weight: 900; letter-spacing: -.035em; }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .title-input { font-size: 22px; font-weight: 800; background: transparent; border: 0; border-bottom: 1px dashed var(--line); border-radius: 0; padding: 4px 0; }
 .section { margin: 22px 4px 10px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -74,7 +78,7 @@ body.in-workout .view { padding-bottom: calc(var(--tabh) + var(--safe-b) + 110px
 .btn.sm { min-height: 36px; padding: 0 14px; font-size: 14px; border-radius: 12px; }
 .btn.wide { width: 100%; }
 .btn.mic { background: var(--accent-soft); color: var(--accent); min-height: 56px; }
-.btn.mic.live { background: var(--accent); color: #fff; animation: pulse 1.2s infinite; }
+.btn.mic.live { background: var(--accent); color: var(--accent-ink); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .75; } }
 .iconbtn { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--chip); flex: none; }
 .iconbtn.sm { width: 34px; height: 34px; border-radius: 10px; }
