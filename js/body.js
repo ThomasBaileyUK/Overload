@@ -1,12 +1,12 @@
 // Boditrax 2.0 readings: entry, trends, weekly reminder.
 import { state, save, isoDate, boditraxDue, boditraxReminderDay, latestBoditrax, uid } from './store.js';
-import { BODITRAX_FIELDS, DAY_NAMES } from './data.js';
+import { BODITRAX_FIELDS, DAY_NAMES, withBodyFat } from './data.js';
 import { lineChart } from './charts.js';
-import { parseBoditrax } from './bdximport.js';
+import { parseBoditrax, parseDate } from './bdximport.js';
 import { esc, on, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDay } from './ui.js';
 
 // direction: +1 = higher is better, -1 = lower is better, 0 = neutral
-const GOOD = { weight: 0, fatPct: -1, fatMass: -1, muscleMass: 1, ffm: 1, visceral: -1, bone: 1, bmr: 1, metAge: -1, physique: 0, water: 1, ecw: -1, cellular: 1, legScore: 1, segArmL: 1, segArmR: 1, segTrunk: 1, segLegL: 1, segLegR: 1 };
+const GOOD = { score: 1, waterKg: 1, tdee: 0, bmi: 0, protein: 1, sarcopenia: 1, functional: 1, weight: 0, fatPct: -1, fatMass: -1, muscleMass: 1, ffm: 1, visceral: -1, bone: 1, bmr: 1, metAge: -1, physique: 0, water: 1, ecw: -1, cellular: 1, legScore: 1, segArmL: 1, segArmR: 1, segTrunk: 1, segLegL: 1, segLegR: 1 };
 let metric = 'weight';
 
 export function openBoditraxPrompt() {
@@ -29,7 +29,7 @@ export function viewBody() {
   const list = state.boditrax.slice().sort((a, b) => b.date.localeCompare(a.date));
   const latest = list[0], prev = list[1], first = list[list.length - 1];
   const due = boditraxDue();
-  const fields = BODITRAX_FIELDS.filter((f) => !f.seg);
+  const fields = BODITRAX_FIELDS.filter((f) => !f.seg && (!f.legacy || list.some((r) => r[f.key] != null)));
   const pts = list.slice().reverse().filter((r) => r[metric] != null).map((r) => ({ x: new Date(r.date + 'T12:00').getTime(), y: r[metric] }));
   const f = BODITRAX_FIELDS.find((x) => x.key === metric);
   return `<header class="page-head"><h1>Body</h1><button class="btn primary sm" data-go="#/body/new">${icon('plus')} Reading</button></header>
@@ -52,23 +52,35 @@ export function viewBodyForm(id) {
   const r = id && id !== 'new' ? state.boditrax.find((x) => x.id === id) : null;
   const last = latestBoditrax();
   const v = (k) => (r && r[k] != null ? r[k] : '');
-  const field = (f) => `<label><span>${esc(f.label)}${f.unit ? ` <span class="muted">(${f.unit})</span>` : ''}</span><input type="text" inputmode="decimal" data-k="${f.key}" value="${v(f.key)}" placeholder="${last && last[f.key] != null && !r ? 'last ' + last[f.key] : ''}"></label>`;
+  const field = (f) => `<label><span>${esc(f.label)}${f.unit ? ` <span class="muted">(${f.unit})</span>` : ''}${f.calc ? ' <span class="pill">auto</span>' : ''}</span><input type="text" inputmode="decimal" data-k="${f.key}" value="${v(f.key)}" placeholder="${f.calc ? 'fat ÷ weight' : last && last[f.key] != null && !r ? 'last ' + last[f.key] : ''}"></label>`;
   return `<header class="page-head"><button class="iconbtn" data-go="#/body" aria-label="Back">${icon('back')}</button><h1>${r ? 'Edit reading' : 'New Boditrax reading'}</h1></header>
   ${r ? '' : `<div class="card import"><div class="card-h"><h2>${icon('camera')} Import from a screenshot</h2></div>
-    <ol class="steps"><li>In the Virgin Active app, screenshot your Boditrax results.</li><li>Open the screenshot in <b>Photos</b>, press and hold on the text, then tap <b>Select All</b> → <b>Copy</b>.</li><li>Come back and tap <b>Paste results</b>. Several screenshots? Repeat: each paste adds to the form.</li></ol>
+    <ol class="steps"><li>In the Virgin Active app, open <b>Your Latest Scan</b> and take two screenshots: the top of the table and, after scrolling, the rest.</li><li>Open the first in <b>Photos</b>, press and hold on the text, then tap <b>Select All</b> → <b>Copy</b>.</li><li>Come back and tap <b>Paste results</b>. Repeat for the second screenshot: each paste adds to the form.</li></ol>
+    <p class="hint">Use <b>Your Latest Scan</b>, not <b>Compare Results</b>. The Change column is ignored, and body fat % is worked out from Fat ÷ Weight because Boditrax 2.0 doesn't show it.</p>
     <button class="btn primary wide" data-act="bdxPaste">Paste results</button>
     <details class="mt"><summary>Paste didn't work? Paste into a box instead</summary><textarea id="bdx-raw" rows="4" placeholder="Press and hold here → Paste"></textarea><button class="btn ghost wide mt" data-act="bdxParseBox">Read numbers</button></details>
     <p class="hint">Text recognition happens on your iPhone; nothing is uploaded. Always check the numbers before saving.</p></div>`}
   <div class="card form" id="bdx-form">
     <label>Date<input type="date" id="bdx-date" value="${r ? r.date : isoDate()}"></label>
-    <div class="grid2">${BODITRAX_FIELDS.filter((f) => !f.seg).map(field).join('')}</div>
+    <div class="grid2">${BODITRAX_FIELDS.filter((f) => !f.seg && (!f.legacy || (r && r[f.key] != null))).map(field).join('')}</div>
     <details><summary>Segmental lean analysis</summary><div class="grid2">${BODITRAX_FIELDS.filter((f) => f.seg).map(field).join('')}</div></details>
     <label>Notes<input id="bdx-notes" value="${esc(r?.notes || '')}" placeholder="e.g. scanned after training, hydrated"></label>
   </div>
   <p class="hint">Fill in whatever you have — every field is optional. For consistent trends, scan at the same point each week (end of the Monday session).</p>
   <div class="row gap">${r ? `<button class="btn ghost danger-text" data-act="bdxDelete" data-id="${r.id}">Delete</button>` : ''}<button class="btn primary grow" data-act="bdxSave" data-id="${r ? r.id : ''}">Save reading</button></div>`;
 }
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// keep body fat % in step with weight and fat while typing
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset?.k;
+  if (!['weight', 'fatMass', 'ffm'].includes(k) || !document.getElementById('bdx-form')) return;
+  updateFatPct();
+});
+function updateFatPct() {
+  const val = (k) => { const x = parseFloat((document.querySelector(`#bdx-form input[data-k="${k}"]`)?.value || '').replace(',', '.')); return Number.isNaN(x) ? undefined : x; };
+  const r = withBodyFat({ weight: val('weight'), fatMass: val('fatMass'), ffm: val('ffm') });
+  const inp = document.querySelector('#bdx-form input[data-k="fatPct"]');
+  if (inp && r.fatPct != null) inp.value = r.fatPct;
+}
 function fillFromText(text) {
   const found = parseBoditrax(text);
   const keys = Object.keys(found);
@@ -77,8 +89,9 @@ function fillFromText(text) {
     const inp = document.querySelector(`#bdx-form input[data-k="${k}"]`);
     if (inp) { inp.value = found[k]; inp.classList.add('filled'); }
   }
-  const dm = text.match(/(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{4})/i);
-  if (dm) { const d = new Date(+dm[3], MONTHS.indexOf(dm[2].toLowerCase()), +dm[1]); if (!Number.isNaN(d)) document.getElementById('bdx-date').value = isoDate(d); }
+  updateFatPct();
+  const d = parseDate(text);
+  if (d && !Number.isNaN(d.getTime())) document.getElementById('bdx-date').value = isoDate(d);
   toast(`Filled ${keys.length} value${keys.length > 1 ? 's' : ''} — check them, then save`, 3500);
   document.getElementById('bdx-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -101,6 +114,7 @@ on({
     let n = 0;
     document.querySelectorAll('#bdx-form input[data-k]').forEach((i) => { const x = parseFloat(i.value.replace(',', '.')); if (!Number.isNaN(x)) { rec[i.dataset.k] = x; n++; } });
     if (!n) return toast('Add at least one number');
+    if (rec.fatMass != null || rec.ffm != null) Object.assign(rec, withBodyFat(rec));
     const idx = state.boditrax.findIndex((x) => x.id === rec.id);
     if (idx >= 0) state.boditrax[idx] = rec; else state.boditrax.push(rec);
     save(true); toast('Reading saved'); nav('#/body');

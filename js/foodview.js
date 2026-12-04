@@ -60,6 +60,7 @@ export function viewFood() {
       <div><span>+ Training</span><b>${c.t.training}</b><em>${c.tm.min} min/week, from ${esc(c.tm.src)}</em></div>
       <div class="tot"><span>= Maintenance</span><b>${c.t.maintenance}</b><em>kcal per day</em></div>
     </div>
+    ${c.b?.tdee ? `<p class="hint">Boditrax shows a TDEE of ${c.b.tdee} kcal. That's just your BMR × 1.2, which assumes you sit all day with no training. The figure above adds your actual day-to-day activity and your logged workouts.</p>` : ''}
     <div class="goals">${Object.entries(c.t.goals).map(([k, g]) => `<button class="goal ${p.goal === k ? 'sel' : ''}" data-act="setGoal" data-k="${k}">
       <div class="goal-t">${esc(g.label)}${k === 'lean-gain' ? ' <span class="pill">muscle</span>' : ''}</div>
       <div class="goal-k">${g.kcal}<small> kcal</small></div>

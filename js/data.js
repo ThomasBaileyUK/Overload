@@ -198,25 +198,43 @@ export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 export const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 export const SLOTS = { am: 'AM', lunch: 'Lunch', pm: 'PM' };
 
-// Boditrax 2.0 metrics
+// Boditrax 2.0 metrics, in the order the Virgin Active app shows them.
+// calc: worked out by the app. legacy: older fields, only shown when a reading has them.
 export const BODITRAX_FIELDS = [
-  { key: 'weight', label: 'Body weight', unit: 'kg', step: 0.1, main: true },
-  { key: 'fatPct', label: 'Body fat', unit: '%', step: 0.1, main: true },
-  { key: 'fatMass', label: 'Fat mass', unit: 'kg', step: 0.1 },
-  { key: 'muscleMass', label: 'Muscle mass', unit: 'kg', step: 0.1, main: true },
-  { key: 'ffm', label: 'Fat-free mass', unit: 'kg', step: 0.1 },
-  { key: 'visceral', label: 'Visceral fat rating', unit: '', step: 1, main: true },
-  { key: 'bone', label: 'Bone mineral', unit: 'kg', step: 0.1 },
-  { key: 'bmr', label: 'BMR', unit: 'kcal', step: 1, main: true },
-  { key: 'metAge', label: 'Metabolic age', unit: 'yrs', step: 1 },
-  { key: 'physique', label: 'Physique score', unit: '', step: 1 },
-  { key: 'water', label: 'Total body water', unit: '%', step: 0.1 },
-  { key: 'ecw', label: 'Extracellular water ratio', unit: '%', step: 0.1 },
+  { key: 'score', label: 'Boditrax score', unit: '', step: 1, main: true },
+  { key: 'metAge', label: 'Metabolic age', unit: 'yrs', step: 1, main: true },
+  { key: 'weight', label: 'Weight', unit: 'kg', step: 0.1, main: true },
+  { key: 'waterKg', label: 'Water', unit: 'kg', step: 0.1 },
+  { key: 'muscleMass', label: 'Muscle', unit: 'kg', step: 0.1, main: true },
+  { key: 'fatMass', label: 'Fat', unit: 'kg', step: 0.1, main: true },
+  { key: 'fatPct', label: 'Body fat', unit: '%', step: 0.1, main: true, calc: true },
+  { key: 'bone', label: 'Bone', unit: 'kg', step: 0.1 },
   { key: 'cellular', label: 'Cellular integrity', unit: '', step: 0.1 },
+  { key: 'ffm', label: 'Fat free', unit: 'kg', step: 0.1 },
+  { key: 'visceral', label: 'Visceral fat', unit: '', step: 1, main: true },
+  { key: 'bmr', label: 'BMR', unit: 'kcal', step: 1, main: true },
+  { key: 'tdee', label: 'TDEE', unit: 'kcal', step: 1 },
   { key: 'legScore', label: 'Leg muscle score', unit: '', step: 1 },
+  { key: 'bmi', label: 'BMI', unit: '', step: 0.1 },
+  { key: 'physique', label: 'Physique score', unit: '', step: 1 },
+  { key: 'protein', label: 'Protein', unit: '%', step: 1 },
+  { key: 'sarcopenia', label: 'Sarcopenia', unit: 'kg/m²', step: 0.1 },
+  { key: 'functional', label: 'Functional muscle', unit: '%', step: 1 },
+  { key: 'water', label: 'Total body water', unit: '%', step: 0.1, legacy: true },
+  { key: 'ecw', label: 'Extracellular water ratio', unit: '%', step: 0.1, legacy: true },
   { key: 'segArmL', label: 'Lean – left arm', unit: 'kg', step: 0.01, seg: true },
   { key: 'segArmR', label: 'Lean – right arm', unit: 'kg', step: 0.01, seg: true },
   { key: 'segTrunk', label: 'Lean – trunk', unit: 'kg', step: 0.1, seg: true },
   { key: 'segLegL', label: 'Lean – left leg', unit: 'kg', step: 0.01, seg: true },
   { key: 'segLegR', label: 'Lean – right leg', unit: 'kg', step: 0.01, seg: true },
 ];
+
+/** Body fat % isn't shown by Boditrax 2.0: fat mass ÷ weight (or weight minus fat-free mass). */
+export function withBodyFat(r) {
+  const out = { ...r };
+  if (out.weight > 0) {
+    const fat = out.fatMass != null ? out.fatMass : out.ffm != null ? out.weight - out.ffm : null;
+    if (fat != null && fat > 0) out.fatPct = Math.round((fat / out.weight) * 1000) / 10;
+  }
+  return out;
+}
