@@ -15,3 +15,14 @@ Upload the changed files to the repo again. The app picks up the new version the
 
 ## Your data
 Stored only on the phone (in the Home Screen app). Use **Settings → Back up (JSON)** every few weeks and save it to Files/iCloud Drive.
+
+## Versions & rolling back
+Before uploading a new version, save the current one as a branch on GitHub:
+branch dropdown (says `main`) → type e.g. `v1.1` → **Create branch v1.1 from main**. Then upload the new files to `main`.
+To roll back: **Settings → Pages → Branch** → pick `v1.1` → **Save**. To go forward again, pick `main`.
+Your workout data stays on the phone and works with either version.
+
+## Changelog
+- **v1.2** – notes per exercise and per set; left/right logging for single-arm/leg exercises; per-set weights remembered and planned; comeback after a break (weights scaled for time off + rebuild to previous best); weight finder from your first set; in-session coaching when a set falls short; ease-in sessions; Boditrax import from a screenshot (Live Text).
+- **v1.1** – cobalt rebrand and logo; iPhone full-screen fix.
+- **v1.0** – first release.

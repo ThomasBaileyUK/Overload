@@ -63,7 +63,7 @@ export function getEx(id) {
   const base = BASE[id] || state.customExercises.find((e) => e.id === id);
   if (!base) return null;
   const o = state.exSettings[id] || {};
-  return { ...base, step: o.step ?? base.step, range: o.range ?? base.range, rest: o.rest ?? KIND_REST[base.kind] ?? 90, notes: o.notes || '', custom: !BASE[id] };
+  return { ...base, step: o.step ?? base.step, range: o.range ?? base.range, rest: o.rest ?? KIND_REST[base.kind] ?? 90, notes: o.notes || '', uni: o.uni ?? !!base.uni, custom: !BASE[id] };
 }
 export function setExSetting(id, patch) { state.exSettings[id] = { ...(state.exSettings[id] || {}), ...patch }; save(); }
 export function variantsOf(mv) { return allExercises().filter((e) => e.mv === mv); }
@@ -78,10 +78,11 @@ export function historyFor(exId) {
   const out = [];
   for (let i = state.sessions.length - 1; i >= 0; i--) {
     const s = state.sessions[i];
-    for (const e of s.entries) if (e.exId === exId && e.sets.length) out.push({ date: s.date, target: e.target, sets: e.sets, sessionId: s.id });
+    for (const e of s.entries) if (e.exId === exId && e.sets.length) out.push({ date: s.date, target: e.target, sets: e.sets, sessionId: s.id, note: e.note || '' });
   }
   return out; // newest first
 }
+export function lastSessionDate() { const s = state.sessions[state.sessions.length - 1]; return s ? new Date(s.date) : null; }
 export function lastUsed(exId) { const h = historyFor(exId); return h[0] || null; }
 
 // ---------- dates ----------

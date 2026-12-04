@@ -1,6 +1,6 @@
 // Active workout: fast set logging, suggestions, rest timer, voice, swaps.
 import { state, save, getEx, getRoutine, historyFor, variantsOf, uid, boditraxDue, setExSetting, todaysPlan } from './store.js';
-import { suggest, warmups, fmtE, avgEffort } from './progression.js';
+import { suggest, warmups, fmtE, avgEffort, afterSet } from './progression.js';
 import { parseSet, speechSupported, listen } from './voice.js';
 import { esc, wLabel, dispW, toKg, stepWeight, dispStep, fmtEffort, effortClass, clock, icon, on, render, nav, sheet, closeSheet, updateSheet, toast, confirmSheet, unlockAudio, beep, units, actions } from './ui.js';
 import { EQUIP } from './data.js';
@@ -9,22 +9,23 @@ import { openBoditraxPrompt } from './body.js';
 
 function makeEntry(exId, sets) {
   const ex = getEx(exId);
-  const sug = suggest(ex, historyFor(exId));
-  let w = sug.weight;
+  const sug = suggest(ex, historyFor(exId), { planned: sets });
+  let w = sug.plan ? sug.plan[0].w : sug.weight;
   if (w == null) {
     // first time on this variant: borrow the last weight used on a sibling variant as a starting guess
     const sib = variantsOf(ex.mv).filter((v) => v.id !== exId && v.eq === ex.eq).map((v) => historyFor(v.id)[0]).filter(Boolean)[0];
     w = sib ? sib.sets[0].w : ex.eq === 'BB' ? 20 : 0;
   }
-  return { exId, planned: sets, target: sug.target, sug, sets: [], draftW: w, draftR: sug.target };
+  return { exId, planned: sets, target: sug.target, sug, plan: sug.plan, sets: [], draftW: w, draftR: sug.target, pending: null, tip: null, note: '' };
 }
 
-export function startWorkout(routineId, { express = false } = {}) {
+export function startWorkout(routineId, { express = false, ease = false } = {}) {
   const r = getRoutine(routineId);
   if (!r) return;
   let items = r.items;
   if (express) items = items.slice(0, 5).map((i) => ({ ...i, sets: Math.min(i.sets, 3) }));
-  state.active = { id: uid('s'), routineId, name: r.name + (express ? ' (express)' : ''), start: Date.now(), entries: items.map((i) => makeEntry(i.exId, i.sets)), cur: 0, rest: null, express };
+  if (ease) items = items.map((i) => ({ ...i, sets: Math.max(1, i.sets - 1) }));
+  state.active = { id: uid('s'), routineId, name: r.name + (express ? ' (express)' : '') + (ease ? ' (ease-in)' : ''), start: Date.now(), entries: items.map((i) => makeEntry(i.exId, i.sets)), cur: 0, rest: null, express, ease };
   save(true);
   nav('#/workout');
 }
@@ -61,12 +62,15 @@ function entryCard(e, i, open) {
   const doneAll = e.sets.length >= e.planned;
   const head = `<button class="entry-head" data-act="openEntry" data-i="${i}">
       <div class="entry-title"><span class="entry-n ${doneAll ? 'done' : ''}">${doneAll ? icon('check') : i + 1}</span>
-      <div><div class="entry-name">${esc(ex.name)}</div><div class="entry-sub">${EQUIP[ex.eq]?.brand ? EQUIP[ex.eq].brand + ' · ' : ''}${e.sets.length}/${e.planned} sets${e.sets.length ? ' · ' + e.sets.map((s) => s.reps).join(', ') + ' reps' : ''}</div></div></div>
+      <div><div class="entry-name">${esc(ex.name)}${ex.uni ? ' <span class="pill">each side</span>' : ''}</div><div class="entry-sub">${EQUIP[ex.eq]?.brand ? EQUIP[ex.eq].brand + ' · ' : ''}${e.sets.length}/${e.planned} sets${e.sets.length ? ' · ' + e.sets.map((s) => s.reps).join(', ') + ' reps' : ''}</div></div></div>
       ${open ? '' : icon('chev')}</button>`;
   if (!open) return `<section class="entry">${head}</section>`;
   const s = e.sug;
-  const last = s.last ? `Last: <b>${wLabel(s.last.weight)}</b> × ${s.last.sets.map((x) => x.reps).join(', ')} <span class="eff ${effortClass(Math.round(s.last.avg))}">avg ${fmtE(s.last.avg)}</span>` : 'No history on this machine yet';
-  const tone = { increase: 't-up', decrease: 't-down', 'add-rep': 't-rep', repeat: 't-same', start: 't-start' }[s.action];
+  const last = s.last ? `Last${s.gapDays > 1 ? ` (${s.gapDays} days ago)` : ''}: ${setsSummary(s.last.sets)} <span class="eff ${effortClass(Math.round(s.last.avg))}">avg ${fmtE(s.last.avg)}</span>` : 'No history on this machine yet';
+  const lastNotes = s.last ? [s.last.note ? esc(s.last.note) : '', ...s.last.sets.map((x, k) => (x.note ? `Set ${k + 1}: ${esc(x.note)}` : ''))].filter(Boolean) : [];
+  const planW = e.plan && e.plan.length > 1 && new Set(e.plan.map((p) => p.w)).size > 1 ? e.plan.map((p) => dispW(p.w)).join(' → ') + ' ' + units() : '';
+  const tone = { increase: 't-up', decrease: 't-down', 'add-rep': 't-rep', repeat: 't-same', start: 't-start', comeback: 't-start' }[s.action];
+  const side = ex.uni ? (e.pending ? 'R' : 'L') : null;
   const wu = e.sets.length === 0 ? warmups(e.draftW, ex.step, ex.kind, ex.eq) : [];
   const [lo, hi] = ex.range;
   const chips = [];
@@ -79,14 +83,18 @@ function entryCard(e, i, open) {
       <div class="entry-tools">
         <button class="chip" data-act="swapVariant" data-i="${i}">${icon('swap')} Swap machine</button>
         <button class="chip" data-act="exSettings" data-id="${ex.id}">${icon('gear')} Settings</button>
+        <button class="chip ${e.note ? 'sel' : ''}" data-act="entryNote" data-i="${i}">${icon('edit')} Note</button>
         ${state.settings.voice ? `<button class="chip accent" data-act="voiceLog" data-i="${i}">${icon('mic')} Say it</button>` : ''}
       </div>
+      ${e.note ? `<div class="machine-note note">${icon('edit')} ${esc(e.note)}</div>` : ''}
       ${ex.notes ? `<div class="machine-note">${icon('gear')} ${esc(ex.notes)}</div>` : ''}
-      <div class="sug ${tone}"><div class="sug-l">${esc(s.label)}${s.stall ? ' <span class="pill warn">stalled</span>' : ''}</div><div class="sug-r">${esc(s.reason)}</div><div class="sug-last">${last}</div></div>
+      <div class="sug ${tone}"><div class="sug-l">${esc(s.label)}${s.stall ? ' <span class="pill warn">stalled</span>' : ''}</div><div class="sug-r">${esc(s.reason)}</div><div class="sug-last">${last}${planW ? `<div class="sug-plan">Plan today: ${planW}</div>` : ''}${lastNotes.length ? `<div class="sug-note">${icon('edit')} ${lastNotes.join(' · ')}</div>` : ''}</div></div>
       ${wu.length ? `<div class="warmup">Warm-up: ${wu.map((w) => `${dispW(w.w)}×${w.reps}`).join(' · ')} ${units()}</div>` : ''}
-      ${e.sets.length ? `<ol class="setlist">${e.sets.map((x, j) => `<li><button data-act="editSet" data-i="${i}" data-j="${j}"><span class="sn">${j + 1}</span><span class="sw">${wLabel(x.w)}</span><span class="sx">× ${x.reps}</span><span class="eff ${effortClass(x.effort)}">${fmtEffort(x.effort)}</span></button></li>`).join('')}</ol>` : ''}
+      ${e.sets.length ? `<ol class="setlist">${e.sets.map((x, j) => setRow(x, i, j)).join('')}</ol>` : ''}
       <div class="logger">
-        <div class="lg-label">Set ${e.sets.length + 1}${e.sets.length >= e.planned ? ' (extra)' : ''} · target ${e.target} reps</div>
+        ${e.tip ? `<div class="coach">${icon('sparkle')} ${esc(e.tip)}</div>` : ''}
+        ${side ? `<div class="sides"><span class="${side === 'L' ? 'on' : 'done'}">Left${e.pending ? ` ✓ ${e.pending.reps}` : ''}</span><span class="${side === 'R' ? 'on' : ''}">Right</span></div>` : ''}
+        <div class="lg-label">Set ${e.sets.length + 1}${side ? ` · ${side === 'L' ? 'left' : 'right'} side` : ''}${e.sets.length >= e.planned ? ' (extra)' : ''} · target ${e.target} reps</div>
         <div class="wrow">
           <button class="step" data-act="w" data-i="${i}" data-n="-1" aria-label="Less weight">${icon('minus')}</button>
           <label class="wval"><input type="text" inputmode="decimal" value="${dispW(e.draftW)}" data-on="wInput" data-i="${i}" aria-label="Weight"><span>${isBW ? '+' : ''}${units()}</span></label>
@@ -102,6 +110,16 @@ function entryCard(e, i, open) {
              <div class="efforts">${[0, 1, 2, 3, 4].map((v) => `<button class="effbtn e${v}" data-act="logSet" data-i="${i}" data-e="${v}"><b>${v === 0 ? '0' : '+' + v}</b><span>${['max', '1 left', '2 left', '3 left', 'too easy'][v]}</span></button>`).join('')}</div>`}
       </div>
     </div></section>`;
+}
+
+function setsSummary(sets) {
+  const same = sets.every((x) => x.w === sets[0].w);
+  if (same) return `<b>${wLabel(sets[0].w)}</b> × ${sets.map((x) => (x.sides ? `${x.sides.L.reps}/${x.sides.R.reps}` : x.reps)).join(', ')}`;
+  return sets.map((x) => `<b>${dispW(x.w)}</b>×${x.sides ? `${x.sides.L.reps}/${x.sides.R.reps}` : x.reps}`).join(', ') + ' ' + units();
+}
+function setRow(x, i, j) {
+  const reps = x.sides ? `<span class="lr">L ${x.sides.L.reps} <i class="eff ${effortClass(x.sides.L.effort)}">${fmtEffort(x.sides.L.effort)}</i> · R ${x.sides.R.reps} <i class="eff ${effortClass(x.sides.R.effort)}">${fmtEffort(x.sides.R.effort)}</i></span>` : `× ${x.reps}`;
+  return `<li><button data-act="editSet" data-i="${i}" data-j="${j}"><span class="sn">${j + 1}</span><span class="sw">${wLabel(x.w)}</span><span class="sx">${reps}</span><span class="eff ${effortClass(x.effort)}">${fmtEffort(x.effort)}</span></button>${x.note ? `<div class="setnote">${icon('edit')} ${esc(x.note)}</div>` : ''}</li>`;
 }
 
 // ---------- rest timer ----------
@@ -159,6 +177,7 @@ on({
   },
   addExercise: () => openPicker((exId) => { const a = A(); a.entries.push(makeEntry(exId, 3)); a.cur = a.entries.length - 1; save(); render(); setTimeout(() => document.querySelector('.entry.open')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }),
   voiceLog: (el) => voiceSheet(+el.dataset.i),
+  entryNote: (el) => noteSheet(+el.dataset.i),
   finishWorkout: () => finishSheet(),
   discardWorkout: () => confirmSheet('Discard workout?', 'Nothing from this session will be saved.', 'Discard', () => { state.active = null; save(true); nav('#/today'); }),
   exSettings: (el) => exSettingsSheet(el.dataset.id),
@@ -170,13 +189,40 @@ export function logSet(i, { w, reps, effort }) {
   const a = A(), e = a.entries[i], ex = getEx(e.exId);
   if (effort == null || Number.isNaN(effort)) effort = reps < e.target ? reps - e.target : 2;
   if (reps < e.target) effort = reps - e.target;
-  e.sets.push({ w: Math.round(w * 1000) / 1000, reps, effort, t: Date.now() });
-  e.draftW = w;
+  w = Math.round(w * 1000) / 1000;
+  // One side at a time: left first, then right completes the set
+  if (ex.uni && !e.pending) {
+    e.pending = { w, reps, effort };
+    e.draftR = e.target;
+    e.tip = null;
+    save(); render();
+    toast(`Left: ${reps} reps — now the right side`);
+    return;
+  }
+  let set;
+  if (ex.uni && e.pending) {
+    const L = e.pending, R = { w, reps, effort };
+    const weaker = Math.min(L.reps, R.reps);
+    set = { w: Math.min(L.w, R.w), reps: weaker, effort: weaker < e.target ? weaker - e.target : Math.min(L.effort, R.effort), sides: { L, R }, t: Date.now() };
+    e.pending = null;
+  } else {
+    set = { w, reps, effort, t: Date.now() };
+  }
+  e.sets.push(set);
+  const k = e.sets.length - 1;
+  const plannedNext = e.plan && e.plan[k + 1] ? Math.round((e.plan[k + 1].w + (set.w - (e.plan[k]?.w ?? set.w))) * 100) / 100 : set.w;
+  const coach = afterSet({ w: set.w, reps: set.reps, effort: set.effort, target: e.target, step: ex.step, setIndex: k, planned: e.planned, action: e.sug.action, plannedNext: Math.max(0, plannedNext) });
+  e.draftW = coach.next;
+  e.tip = coach.tip;
+  if (set.sides && Math.abs(set.sides.L.reps - set.sides.R.reps) >= 2) {
+    const weak = set.sides.L.reps < set.sides.R.reps ? 'left' : 'right';
+    e.tip = (e.tip ? e.tip + ' ' : '') + `Your ${weak} side is ${Math.abs(set.sides.L.reps - set.sides.R.reps)} reps behind — start the next set with it.`;
+  }
   e.draftR = e.target;
   const rest = Math.round(ex.rest * (state.settings.restScale || 1));
   a.rest = { until: Date.now() + rest * 1000, total: rest, beeped: false };
   if (e.sets.length >= e.planned) {
-    const next = a.entries.findIndex((x, k) => k > i && x.sets.length < x.planned);
+    const next = a.entries.findIndex((x, n) => n > i && x.sets.length < x.planned);
     const any = next >= 0 ? next : a.entries.findIndex((x) => x.sets.length < x.planned);
     if (any >= 0) a.cur = any;
   }
@@ -186,21 +232,47 @@ export function logSet(i, { w, reps, effort }) {
 
 function editSet(i, j) {
   const e = A().entries[i], s = e.sets[j];
-  const html = () => `<h3>Set ${j + 1} · ${esc(getEx(e.exId).name)}</h3>
+  const sideFields = (k) => `<div class="row gap"><label class="grow">${k === 'L' ? 'Left' : 'Right'} reps<input type="number" inputmode="numeric" id="es-r${k}" value="${s.sides[k].reps}"></label><label class="grow">${k === 'L' ? 'Left' : 'Right'} in the tank<input type="number" inputmode="numeric" id="es-e${k}" value="${s.sides[k].effort}"></label></div>`;
+  sheet(`<h3>Set ${j + 1} · ${esc(getEx(e.exId).name)}</h3>
     <div class="form">
       <label>Weight (${units()})<input type="text" inputmode="decimal" id="es-w" value="${dispW(s.w)}"></label>
-      <label>Reps<input type="number" inputmode="numeric" id="es-r" value="${s.reps}"></label>
-      <label>Reps left in the tank (−3 to +4; negative = short of target)<input type="number" inputmode="numeric" id="es-e" value="${s.effort}"></label>
+      ${s.sides ? sideFields('L') + sideFields('R') : `<label>Reps<input type="number" inputmode="numeric" id="es-r" value="${s.reps}"></label>
+      <label>Reps left in the tank (−3 to +4; negative = short of target)<input type="number" inputmode="numeric" id="es-e" value="${s.effort}"></label>`}
+      <label>Note for this set<input id="es-n" value="${esc(s.note || '')}" placeholder="e.g. grip slipped, felt it in the shoulder"></label>
     </div>
-    <div class="row gap"><button class="btn ghost danger-text" data-act="delSet">Delete set</button><button class="btn primary grow" data-act="saveSet">Save</button></div>`;
-  sheet(html());
+    <div class="row gap"><button class="btn ghost danger-text" data-act="delSet">Delete set</button><button class="btn primary grow" data-act="saveSet">Save</button></div>`);
   actions.saveSet = () => {
-    const w = toKg(document.getElementById('es-w').value), r = parseInt(document.getElementById('es-r').value, 10), ef = parseInt(document.getElementById('es-e').value, 10);
-    if (w != null) s.w = w; if (!Number.isNaN(r)) s.reps = r; if (!Number.isNaN(ef)) s.effort = Math.max(-10, Math.min(4, ef));
-    if (s.reps < e.target) s.effort = s.reps - e.target;
+    const num = (id) => parseInt(document.getElementById(id).value, 10);
+    const w = toKg(document.getElementById('es-w').value);
+    if (w != null) { s.w = w; if (s.sides) { s.sides.L.w = w; s.sides.R.w = w; } }
+    if (s.sides) {
+      for (const k of ['L', 'R']) {
+        const r = num('es-r' + k), ef = num('es-e' + k);
+        if (!Number.isNaN(r)) s.sides[k].reps = r;
+        if (!Number.isNaN(ef)) s.sides[k].effort = Math.max(-10, Math.min(4, ef));
+        if (s.sides[k].reps < e.target) s.sides[k].effort = s.sides[k].reps - e.target;
+      }
+      s.reps = Math.min(s.sides.L.reps, s.sides.R.reps);
+      s.effort = s.reps < e.target ? s.reps - e.target : Math.min(s.sides.L.effort, s.sides.R.effort);
+    } else {
+      const r = num('es-r'), ef = num('es-e');
+      if (!Number.isNaN(r)) s.reps = r; if (!Number.isNaN(ef)) s.effort = Math.max(-10, Math.min(4, ef));
+      if (s.reps < e.target) s.effort = s.reps - e.target;
+    }
+    const note = document.getElementById('es-n').value.trim();
+    if (note) s.note = note; else delete s.note;
     save(); closeSheet(); render();
   };
   actions.delSet = () => { e.sets.splice(j, 1); save(); closeSheet(); render(); };
+}
+
+function noteSheet(i) {
+  const e = A().entries[i], ex = getEx(e.exId);
+  sheet(`<h3>${icon('edit')} Note · ${esc(ex.name)}</h3><p class="muted">For this exercise in today's workout. It shows up next time you do it. For a single set, tap the set instead. Permanent set-up details (seat height etc.) go in Settings.</p>
+    <textarea id="en-t" rows="3" placeholder="e.g. Left shoulder a bit tight, stopped at 10. Try a wider grip next time.">${esc(e.note || '')}</textarea>
+    <button class="btn primary wide mt" data-act="saveEntryNote">Save note</button>`);
+  setTimeout(() => document.getElementById('en-t')?.focus(), 250);
+  actions.saveEntryNote = () => { e.note = document.getElementById('en-t').value.trim(); save(); closeSheet(); render(); };
 }
 
 function swapSheet(i) {
@@ -220,6 +292,7 @@ export function exSettingsSheet(id) {
     <div class="form">
       <label>Machine set-up notes<textarea id="xs-notes" rows="2" placeholder="e.g. Seat 4, back pad 2, handles in middle">${esc(ex.notes)}</textarea></label>
       <div class="row gap"><label class="grow">Weight step (kg)<input id="xs-step" type="text" inputmode="decimal" value="${ex.step}"></label><label class="grow">Rest (sec)<input id="xs-rest" type="number" inputmode="numeric" value="${ex.rest}"></label></div>
+      <label class="toggle"><input type="checkbox" id="xs-uni" ${ex.uni ? 'checked' : ''}><span><b>Log each side separately</b> — left and right reps per set (single-arm or single-leg work). Progression follows your weaker side.</span></label>
       <div class="row gap"><label class="grow">Rep range low<input id="xs-lo" type="number" inputmode="numeric" value="${ex.range[0]}"></label><label class="grow">Rep range high<input id="xs-hi" type="number" inputmode="numeric" value="${ex.range[1]}"></label></div>
     </div>
     <p class="hint">Weight step = the smallest jump available on this kit (e.g. Technogym stack 5 kg, cables 2.5 kg, Eleiko dumbbells 2 kg). Upgrade suggestions only use real, available weights.</p>
@@ -227,13 +300,13 @@ export function exSettingsSheet(id) {
   actions.saveExSettings = () => {
     const step = parseFloat(document.getElementById('xs-step').value), rest = parseInt(document.getElementById('xs-rest').value, 10);
     const lo = parseInt(document.getElementById('xs-lo').value, 10), hi = parseInt(document.getElementById('xs-hi').value, 10);
-    const patch = { notes: document.getElementById('xs-notes').value.trim() };
+    const patch = { notes: document.getElementById('xs-notes').value.trim(), uni: document.getElementById('xs-uni').checked };
     if (step > 0) patch.step = step; if (rest > 0) patch.rest = rest;
     if (lo > 0 && hi >= lo) patch.range = [lo, hi];
     setExSetting(id, patch);
     // refresh suggestion in active workout
     const a = state.active;
-    if (a) for (const e of a.entries) if (e.exId === id && !e.sets.length) { const n = makeEntry(id, e.planned); Object.assign(e, { sug: n.sug, target: n.target, draftR: n.target }); }
+    if (a) for (const e of a.entries) if (e.exId === id && !e.sets.length) { const n = makeEntry(id, e.planned); Object.assign(e, { sug: n.sug, plan: n.plan, target: n.target, draftR: n.target, pending: null }); }
     save(); closeSheet(); render(); toast('Saved');
   };
 }
@@ -251,7 +324,7 @@ function voiceSheet(i) {
     return `<div class="vprev"><div class="vp"><span>Reps</span><b>${reps}</b></div><div class="vp"><span>Weight</span><b>${wLabel(w)}</b></div><div class="vp"><span>In the tank</span><b class="eff ${effortClass(eff)}">${eff == null ? '?' : fmtEffort(eff)}</b></div></div>
       ${eff == null ? `<div class="lg-label">How many reps left in the tank?</div><div class="efforts">${[0, 1, 2, 3, 4].map((v) => `<button class="effbtn e${v}" data-act="voiceConfirm" data-e="${v}"><b>${v ? '+' + v : '0'}</b></button>`).join('')}</div>` : `<button class="btn primary wide" data-act="voiceConfirm">Log set ${A().entries[i].sets.length + 1}</button>`}`;
   };
-  const body = () => `<h3>${icon('mic')} Log by voice</h3><p class="muted">${esc(ex.name)} · target ${e.target} reps</p>
+  const body = () => `<h3>${icon('mic')} Log by voice</h3><p class="muted">${esc(ex.name)} · target ${e.target} reps${ex.uni ? ` · ${e.pending ? 'right' : 'left'} side` : ''}</p>
     ${sup ? `<button class="btn mic wide" data-act="voiceStart" id="micbtn">${icon('mic')} Tap and speak</button>` : ''}
     <label class="vlabel">${sup ? 'Or type / use the keyboard mic' : 'Tap the field, then the 🎤 on your keyboard and speak'}<input id="vtext" type="text" autocomplete="off" placeholder="10 reps 40 kg 2 left"></label>
     <div id="vprev">${preview()}</div>`;
@@ -299,7 +372,7 @@ on({
   finishNow: () => {
     const a = A();
     const end = Date.now();
-    const session = { id: a.id, date: new Date(a.start).toISOString(), end: new Date(end).toISOString(), duration: end - a.start, routineId: a.routineId, name: a.name, entries: a.entries.filter((e) => e.sets.length).map((e) => ({ exId: e.exId, target: e.target, sets: e.sets })) };
+    const session = { id: a.id, date: new Date(a.start).toISOString(), end: new Date(end).toISOString(), duration: end - a.start, routineId: a.routineId, name: a.name, entries: a.entries.filter((e) => e.sets.length).map((e) => ({ exId: e.exId, target: e.target, sets: e.sets, ...(e.note ? { note: e.note } : {}) })) };
     state.sessions.push(session);
     state.active = null;
     save(true); closeSheet();

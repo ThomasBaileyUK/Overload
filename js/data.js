@@ -34,8 +34,10 @@ const KIND_RANGE = { heavy: [6, 10], comp: [8, 12], iso: [10, 15], small: [12, 2
 export const KIND_REST = { heavy: 150, comp: 120, iso: 90, small: 75 };
 
 function E(id, name, mv, m, s, eq, kind, step, range) {
-  return { id, name, mv, m, s, eq, kind, step, range: range || KIND_RANGE[kind] };
+  return { id, name, mv, m, s, eq, kind, step, range: range || KIND_RANGE[kind], uni: UNI.has(id) };
 }
+// Logged one side at a time by default (each can be switched in the exercise's settings)
+const UNI = new Set(['db-lateral', 'cb-lateral', 'db-1arm-row', 'cb-single-pulldown', 'db-bulgarian', 'db-walking-lunge', 'sm-split-squat', 'cb-kickback']);
 
 export const EXERCISES = [
   // Chest

@@ -3,8 +3,8 @@ import { DAYS, DAY_NAMES, SLOTS } from './data.js';
 import { planOptions } from './splits.js';
 import { esc, on, actions, setRender, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDur, fmtDay, sheetOpen } from './ui.js';
 import { viewWorkout, restBar, ensureTicker, startEmpty, sessionSummary } from './workout.js';
-import { viewRoutines, viewRoutineEdit, startSheet, musclesOf, estMinutes } from './routines.js';
-import { viewProgress, viewExercise, viewSession } from './progress.js';
+import { viewRoutines, viewRoutineEdit, startSheet, musclesOf, estMinutes, daysOff } from './routines.js';
+import { viewProgress, viewExercise, viewSession, viewComeback } from './progress.js';
 import { viewBody, viewBodyForm, openBoditraxPrompt } from './body.js';
 import { viewFood } from './foodview.js';
 
@@ -51,6 +51,7 @@ function viewToday() {
         ${r ? `<p class="muted">${r.items.length} exercises · ~${p.slot === 'lunch' && state.settings.expressLunch ? '45' : estMinutes(r)} min · ${musclesOf(r).join(', ')}</p>
         <div class="row gap"><button class="btn primary grow" data-act="startRoutine" data-id="${r.id}">${icon('play')} Start workout</button><button class="btn ghost" data-act="changeToday">Change</button></div>` : `<button class="btn primary" data-act="changeToday">Choose routine</button>`}</div>`
     : !a ? `<div class="card hero rest"><div class="eyebrow">Rest day</div><div class="hero-t">Recover & eat well</div><p class="muted">${next ? `Next: <b>${DAY_NAMES[next.day]} ${SLOTS[next.slot]}</b> · ${esc(getRoutine(next.routineId)?.name || 'routine not set')}` : ''}</p><button class="btn ghost" data-act="changeToday">Train anyway</button></div>` : ''}
+  ${comebackCard(a)}
   ${boditraxDue() ? `<div class="card alert"><div><b>Boditrax reading due</b><div class="muted">Weekly scan after ${DAY_NAMES[boditraxReminderDay()]}'s session.</div></div><button class="btn primary sm" data-go="#/body/new">Add</button></div>` : ''}
   ${hasSchedule ? `<div class="card"><div class="card-h"><h2>This week</h2><button class="linkbtn sm" data-go="#/schedule">Edit schedule</button></div>${weekStrip()}</div>` : ''}
   <div class="quick">
@@ -60,6 +61,14 @@ function viewToday() {
     <button class="qa" data-go="#/food">${icon('food')}<span>Meal plan</span></button>
   </div>
   ${backupDue ? `<div class="card alert"><div><b>Back up your data</b><div class="muted">Everything lives on this phone. Save a backup to Files every few weeks.</div></div><button class="btn ghost sm" data-act="exportJson">Back up</button></div>` : ''}`;
+}
+
+function comebackCard(a) {
+  if (a) return '';
+  const d = daysOff();
+  if (!state.sessions.length) return `<button class="card alert" data-go="#/comeback"><div><b>New to training?</b><div class="muted">No idea what weight to pick? Start light — after your first set the app works out your working weight.</div></div>${icon('chev')}</button>`;
+  if (d >= 14) return `<button class="card alert" data-go="#/comeback"><div><b>Coming back after ${d} days?</b><div class="muted">See your starting weights for each exercise, adjusted for the time off.</div></div>${icon('chev')}</button>`;
+  return '';
 }
 
 on({
@@ -140,6 +149,10 @@ function viewSettings() {
     <p><b>Double progression.</b> Each exercise has a rep range (e.g. 8–12). Keep the weight the same and add reps each session. Once every set hits the top of the range with at least 1 rep left in the tank, the weight goes up by the smallest step that machine allows and reps drop back to the bottom. Then you climb again.</p>
     <p><b>Reps left in the tank.</b> After each set you rate it: 0 = nothing left, +1 to +3 = reps you could still have done, +4 = too easy. If you fall short of the target, the set is logged as minus the missed reps (target 8, got 5 → −3). Suggestions use the average across all sets.</p>
     <p><b>Rules.</b> All sets at the top of the range, avg ≥ +1 → weight up. Avg ≥ +4 → bigger jump. Targets hit → add a rep. Some sets short → repeat. Short twice in a row, or avg ≤ −2 → drop a step. No progress for 3 sessions → suggests a lighter week or a different variant.</p>
+    <p><b>Struggling on a later set?</b> If you're going to miss the target by 1–2 reps, keep the weight and do what you can: that's normal fatigue and still a productive set. If you'd miss by 3 or more, drop the weight one step and hit the reps instead. The app does this for you: after a set that misses by 3+, it lowers the next set's weight to one that should land near the target.</p>
+    <p><b>Weights per set.</b> If you change weight between sets (e.g. 20 → 22.5 → 25), the app remembers each set's weight and plans the same pattern next time, shifted up or down. A drop at the end because you were tired is planned back at your top weight.</p>
+    <p><b>Coming back after a break.</b> Strength holds for about 3 weeks off, then fades. After 3–5 weeks off, weights start 8% lighter; after 5–10 weeks, 15%; longer breaks 20–30%. Your first set then recalibrates, and the app climbs two steps at a time back to your previous best.</p>
+    <p><b>Each side.</b> Single-arm and single-leg exercises log left and right separately, and progression follows your weaker side.</p>
     <p><b>Each machine is tracked separately.</b> A cable shoulder press and a dumbbell shoulder press keep their own weights, history and suggestions.</p>
   </div>
   <h2 class="section">Paid connections (off)</h2>
@@ -151,7 +164,7 @@ function viewSettings() {
   <h2 class="section">Install on iPhone</h2>
   <div class="card prose"><p>Open this page in <b>Safari</b> → tap <b>Share</b> → <b>Add to Home Screen</b>. It then opens full-screen like an app and works offline.</p></div>
   <button class="btn ghost danger-text wide mt" data-act="resetAll">Erase all data</button>
-  <p class="hint center">Overload · v1.1</p>`;
+  <p class="hint center">Overload · v1.2</p>`;
 }
 
 function download(name, text, type) {
@@ -210,6 +223,7 @@ function route() {
     case 'food': return ['food', viewFood()];
     case 'schedule': return ['today', viewSchedule()];
     case 'settings': return ['today', viewSettings()];
+    case 'comeback': return ['progress', viewComeback()];
     default: return ['today', viewToday()];
   }
 }

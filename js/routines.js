@@ -1,5 +1,5 @@
 // Routines: your own + built-in templates; editor.
-import { state, save, getEx, getRoutine, uid, variantsOf, todaysPlan } from './store.js';
+import { state, save, getEx, getRoutine, uid, variantsOf, todaysPlan, lastSessionDate } from './store.js';
 import { TEMPLATES, MUSCLES, EQUIP } from './data.js';
 import { muscleLoad } from './splits.js';
 import { esc, on, render, nav, sheet, closeSheet, toast, confirmSheet, icon, actions } from './ui.js';
@@ -77,6 +77,15 @@ on({
   startRoutine: (el) => startSheet(el.dataset.id),
 });
 
+export function daysOff() { const d = lastSessionDate(); return d ? Math.floor((Date.now() - d.getTime()) / 864e5) : null; }
+function easeDefault() { const d = daysOff(); return state.sessions.length < 2 || (d != null && d >= 21); }
+function easeReason() {
+  const d = daysOff();
+  if (d == null || state.sessions.length < 2) return 'On for your first couple of sessions while the app learns your weights.';
+  if (d >= 21) return `On because it's been ${d} days — less soreness, quicker comeback.`;
+  return 'Handy if you are tired or short on time.';
+}
+
 export function startSheet(routineId) {
   const r = getRoutine(routineId);
   if (!r) return;
@@ -86,6 +95,7 @@ export function startSheet(routineId) {
   const express = lunch && state.settings.expressLunch;
   sheet(`<h3>${esc(r.name)}</h3><p class="muted">${r.items.length} exercises · ~${estMinutes(r)} min</p>
     <label class="toggle"><input type="checkbox" id="st-express" ${express ? 'checked' : ''}><span><b>Express</b> — first 5 exercises, max 3 sets (~45 min)${lunch ? '. On by default for lunch sessions.' : ''}</span></label>
+    <label class="toggle mt"><input type="checkbox" id="st-ease" ${easeDefault() ? 'checked' : ''}><span><b>Ease-in</b> — one fewer set per exercise. ${easeReason()}</span></label>
     <button class="btn primary wide mt" data-act="goStart" data-id="${r.id}">${icon('play')} Start</button>`);
-  actions.goStart = (el) => { const x = document.getElementById('st-express').checked; closeSheet(); startWorkout(el.dataset.id, { express: x }); };
+  actions.goStart = (el) => { const x = document.getElementById('st-express').checked, ea = document.getElementById('st-ease').checked; closeSheet(); startWorkout(el.dataset.id, { express: x, ease: ea }); };
 }

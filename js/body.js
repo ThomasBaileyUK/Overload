@@ -2,6 +2,7 @@
 import { state, save, isoDate, boditraxDue, boditraxReminderDay, latestBoditrax, uid } from './store.js';
 import { BODITRAX_FIELDS, DAY_NAMES } from './data.js';
 import { lineChart } from './charts.js';
+import { parseBoditrax } from './bdximport.js';
 import { esc, on, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDay } from './ui.js';
 
 // direction: +1 = higher is better, -1 = lower is better, 0 = neutral
@@ -43,7 +44,7 @@ export function viewBody() {
     ${pts.length ? lineChart(pts, { unit: f.unit, ariaLabel: f.label + ' over time' }) : '<div class="chart-empty">No values for this metric yet</div>'}
   </div>
   <div class="card"><div class="card-h"><h2>History</h2></div><div class="list">${list.map((r) => `<button class="li" data-go="#/body/${r.id}"><div><div class="li-t">${fmtDay(r.date)}</div><div class="li-s">${[r.weight != null ? r.weight + ' kg' : '', r.fatPct != null ? r.fatPct + '% fat' : '', r.muscleMass != null ? r.muscleMass + ' kg muscle' : ''].filter(Boolean).join(' · ')}</div></div>${icon('chev')}</button>`).join('')}</div></div>`}
-  <p class="hint">Boditrax results sync to the Virgin Active app but can't be exported, so they're entered by hand. Reading the numbers from a screenshot automatically needs the paid AI connection.</p>`;
+  <p class="hint">Boditrax has no public API, so readings come in via screenshot: tap + Reading, then Import from a screenshot.</p>`;
 }
 on({ bdxMetric: (el) => { metric = el.dataset.k; render(); } });
 
@@ -53,6 +54,11 @@ export function viewBodyForm(id) {
   const v = (k) => (r && r[k] != null ? r[k] : '');
   const field = (f) => `<label><span>${esc(f.label)}${f.unit ? ` <span class="muted">(${f.unit})</span>` : ''}</span><input type="text" inputmode="decimal" data-k="${f.key}" value="${v(f.key)}" placeholder="${last && last[f.key] != null && !r ? 'last ' + last[f.key] : ''}"></label>`;
   return `<header class="page-head"><button class="iconbtn" data-go="#/body" aria-label="Back">${icon('back')}</button><h1>${r ? 'Edit reading' : 'New Boditrax reading'}</h1></header>
+  ${r ? '' : `<div class="card import"><div class="card-h"><h2>${icon('camera')} Import from a screenshot</h2></div>
+    <ol class="steps"><li>In the Virgin Active app, screenshot your Boditrax results.</li><li>Open the screenshot in <b>Photos</b>, press and hold on the text, then tap <b>Select All</b> → <b>Copy</b>.</li><li>Come back and tap <b>Paste results</b>. Several screenshots? Repeat: each paste adds to the form.</li></ol>
+    <button class="btn primary wide" data-act="bdxPaste">Paste results</button>
+    <details class="mt"><summary>Paste didn't work? Paste into a box instead</summary><textarea id="bdx-raw" rows="4" placeholder="Press and hold here → Paste"></textarea><button class="btn ghost wide mt" data-act="bdxParseBox">Read numbers</button></details>
+    <p class="hint">Text recognition happens on your iPhone; nothing is uploaded. Always check the numbers before saving.</p></div>`}
   <div class="card form" id="bdx-form">
     <label>Date<input type="date" id="bdx-date" value="${r ? r.date : isoDate()}"></label>
     <div class="grid2">${BODITRAX_FIELDS.filter((f) => !f.seg).map(field).join('')}</div>
@@ -62,7 +68,34 @@ export function viewBodyForm(id) {
   <p class="hint">Fill in whatever you have — every field is optional. For consistent trends, scan at the same point each week (end of the Monday session).</p>
   <div class="row gap">${r ? `<button class="btn ghost danger-text" data-act="bdxDelete" data-id="${r.id}">Delete</button>` : ''}<button class="btn primary grow" data-act="bdxSave" data-id="${r ? r.id : ''}">Save reading</button></div>`;
 }
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function fillFromText(text) {
+  const found = parseBoditrax(text);
+  const keys = Object.keys(found);
+  if (!keys.length) { toast('No Boditrax numbers found in that text', 3500); return; }
+  for (const k of keys) {
+    const inp = document.querySelector(`#bdx-form input[data-k="${k}"]`);
+    if (inp) { inp.value = found[k]; inp.classList.add('filled'); }
+  }
+  const dm = text.match(/(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{4})/i);
+  if (dm) { const d = new Date(+dm[3], MONTHS.indexOf(dm[2].toLowerCase()), +dm[1]); if (!Number.isNaN(d)) document.getElementById('bdx-date').value = isoDate(d); }
+  toast(`Filled ${keys.length} value${keys.length > 1 ? 's' : ''} — check them, then save`, 3500);
+  document.getElementById('bdx-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 on({
+  bdxPaste: async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t || !t.trim()) throw new Error('empty');
+      fillFromText(t);
+    } catch {
+      const d = document.querySelector('.card.import details'); if (d) d.open = true;
+      document.getElementById('bdx-raw')?.focus();
+      toast('Press and hold in the box → Paste', 3000);
+    }
+  },
+  bdxParseBox: () => fillFromText(document.getElementById('bdx-raw').value || ''),
   bdxSave: (el) => {
     const rec = { id: el.dataset.id || uid('b'), date: document.getElementById('bdx-date').value || isoDate(), notes: document.getElementById('bdx-notes').value.trim() };
     let n = 0;
