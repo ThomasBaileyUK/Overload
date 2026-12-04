@@ -200,6 +200,7 @@ export const SLOTS = { am: 'AM', lunch: 'Lunch', pm: 'PM' };
 
 // Boditrax 2.0 metrics, in the order the Virgin Active app shows them.
 // calc: worked out by the app. legacy: older fields, only shown when a reading has them.
+// group: body-part detail from the Muscle / Fat / Water / Cellular Integrity screens.
 export const BODITRAX_FIELDS = [
   { key: 'score', label: 'Boditrax score', unit: '', step: 1, main: true },
   { key: 'metAge', label: 'Metabolic age', unit: 'yrs', step: 1, main: true },
@@ -208,6 +209,7 @@ export const BODITRAX_FIELDS = [
   { key: 'muscleMass', label: 'Muscle', unit: 'kg', step: 0.1, main: true },
   { key: 'fatMass', label: 'Fat', unit: 'kg', step: 0.1, main: true },
   { key: 'fatPct', label: 'Body fat', unit: '%', step: 0.1, main: true, calc: true },
+  { key: 'musclePct', label: 'Muscle', unit: '% of weight', step: 0.1, calc: true },
   { key: 'bone', label: 'Bone', unit: 'kg', step: 0.1 },
   { key: 'cellular', label: 'Cellular integrity', unit: '', step: 0.1 },
   { key: 'ffm', label: 'Fat free', unit: 'kg', step: 0.1 },
@@ -220,21 +222,48 @@ export const BODITRAX_FIELDS = [
   { key: 'protein', label: 'Protein', unit: '%', step: 1 },
   { key: 'sarcopenia', label: 'Sarcopenia', unit: 'kg/m²', step: 0.1 },
   { key: 'functional', label: 'Functional muscle', unit: '%', step: 1 },
+  // body parts
+  { key: 'mCore', label: 'Muscle – core', unit: 'kg', step: 0.1, group: 'muscle' },
+  { key: 'mArmL', label: 'Muscle – left arm', unit: 'kg', step: 0.1, group: 'muscle' },
+  { key: 'mArmR', label: 'Muscle – right arm', unit: 'kg', step: 0.1, group: 'muscle' },
+  { key: 'mLegL', label: 'Muscle – left leg', unit: 'kg', step: 0.1, group: 'muscle' },
+  { key: 'mLegR', label: 'Muscle – right leg', unit: 'kg', step: 0.1, group: 'muscle' },
+  { key: 'fCore', label: 'Fat – core', unit: 'kg', step: 0.1, group: 'fat' },
+  { key: 'fArmL', label: 'Fat – left arm', unit: 'kg', step: 0.1, group: 'fat' },
+  { key: 'fArmR', label: 'Fat – right arm', unit: 'kg', step: 0.1, group: 'fat' },
+  { key: 'fLegL', label: 'Fat – left leg', unit: 'kg', step: 0.1, group: 'fat' },
+  { key: 'fLegR', label: 'Fat – right leg', unit: 'kg', step: 0.1, group: 'fat' },
+  { key: 'icwKg', label: 'Intracellular water', unit: 'kg', step: 0.1, group: 'water' },
+  { key: 'ecwKg', label: 'Extracellular water', unit: 'kg', step: 0.1, group: 'water' },
+  { key: 'ecwPct', label: 'Extracellular share', unit: '% of water', step: 0.1, group: 'water', calc: true },
+  { key: 'ciTorsoL', label: 'Cellular – left torso', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciTorsoR', label: 'Cellular – right torso', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciArmL', label: 'Cellular – left arm', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciArmR', label: 'Cellular – right arm', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciLegL', label: 'Cellular – left leg', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciLegR', label: 'Cellular – right leg', unit: '', step: 0.1, group: 'cell' },
+  { key: 'ciTorsoLow', label: 'Cellular – lower torso', unit: '', step: 0.1, group: 'cell' },
+  // older fields, shown only when a reading has them
   { key: 'water', label: 'Total body water', unit: '%', step: 0.1, legacy: true },
   { key: 'ecw', label: 'Extracellular water ratio', unit: '%', step: 0.1, legacy: true },
-  { key: 'segArmL', label: 'Lean – left arm', unit: 'kg', step: 0.01, seg: true },
-  { key: 'segArmR', label: 'Lean – right arm', unit: 'kg', step: 0.01, seg: true },
-  { key: 'segTrunk', label: 'Lean – trunk', unit: 'kg', step: 0.1, seg: true },
-  { key: 'segLegL', label: 'Lean – left leg', unit: 'kg', step: 0.01, seg: true },
-  { key: 'segLegR', label: 'Lean – right leg', unit: 'kg', step: 0.01, seg: true },
+  { key: 'segArmL', label: 'Lean – left arm', unit: 'kg', step: 0.01, legacy: true },
+  { key: 'segArmR', label: 'Lean – right arm', unit: 'kg', step: 0.01, legacy: true },
+  { key: 'segTrunk', label: 'Lean – trunk', unit: 'kg', step: 0.1, legacy: true },
+  { key: 'segLegL', label: 'Lean – left leg', unit: 'kg', step: 0.01, legacy: true },
+  { key: 'segLegR', label: 'Lean – right leg', unit: 'kg', step: 0.01, legacy: true },
 ];
+export const BODITRAX_GROUPS = { muscle: 'Muscle by body part', fat: 'Fat by body part', water: 'Water split', cell: 'Cellular integrity by body part' };
 
-/** Body fat % isn't shown by Boditrax 2.0: fat mass ÷ weight (or weight minus fat-free mass). */
+const r1 = (x) => Math.round(x * 10) / 10;
+/** Values Boditrax 2.0 doesn't show directly: body fat % (fat ÷ weight), muscle % of weight, extracellular share of water. */
 export function withBodyFat(r) {
   const out = { ...r };
   if (out.weight > 0) {
     const fat = out.fatMass != null ? out.fatMass : out.ffm != null ? out.weight - out.ffm : null;
-    if (fat != null && fat > 0) out.fatPct = Math.round((fat / out.weight) * 1000) / 10;
+    if (fat != null && fat > 0) out.fatPct = r1((fat / out.weight) * 100);
+    if (out.muscleMass > 0) out.musclePct = r1((out.muscleMass / out.weight) * 100);
   }
+  const icw = out.icwKg, ecw = out.ecwKg;
+  if (icw > 0 && ecw > 0) out.ecwPct = r1((ecw / (icw + ecw)) * 100);
   return out;
 }

@@ -258,6 +258,25 @@ body.in-workout .view { padding-bottom: calc(var(--tabh) + var(--safe-b) + 110px
 input.filled { border-color: var(--good); background: rgba(47,158,95,.08); }
 .chip.sel .ic { color: inherit; }
 
+/* body map */
+.mb { margin-bottom: 12px; }
+.bm-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.bm-cell { background: var(--card2); border: 1px solid transparent; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bm-cell.sel { border-color: var(--series-1); }
+.bm-cell span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.bm-cell b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.bm-cell b small { font-size: 11px; color: var(--muted); margin-left: 2px; }
+.bm-cell .delta { margin-left: 0; font-size: 11px; }
+.bm-mid { display: grid; place-items: center; color: var(--accent); opacity: .5; }
+.bm-mid .ic { width: 44px; height: 44px; }
+.bm-grid.c { grid-template-columns: 1fr 1fr; }
+.bm-notes { margin: 12px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.bm-notes b { text-transform: capitalize; }
+details.inline { margin: 4px 0 6px; }
+details.inline summary { font-size: 14px; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: var(--card2); padding: 1px 5px; border-radius: 5px; }
+#bdx-status .coach { margin-top: 12px; }
+
 /* progress */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; box-shadow: var(--shadow); }
