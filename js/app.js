@@ -164,7 +164,7 @@ function viewSettings() {
   <h2 class="section">Install on iPhone</h2>
   <div class="card prose"><p>Open this page in <b>Safari</b> → tap <b>Share</b> → <b>Add to Home Screen</b>. It then opens full-screen like an app and works offline.</p></div>
   <button class="btn ghost danger-text wide mt" data-act="resetAll">Erase all data</button>
-  <p class="hint center">Overload · v1.2</p>`;
+  <p class="hint center">Overload · v1.2.1</p>`;
 }
 
 function download(name, text, type) {
@@ -269,6 +269,8 @@ actions.finishNow = (...args) => { const id = state.active?.id; justFinished = i
 // boot
 applyTheme();
 draw();
+window.__overloadBooted = true;
+try { sessionStorage.removeItem('overload-repair'); } catch {}
 ensureTicker();
 requestPersist();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

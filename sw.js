@@ -1,15 +1,26 @@
-// Offline support: serve the app shell from cache, refresh it in the background.
-const VERSION = 'overload-v1.2.0';
+// Offline support. Network-first: always try the latest files (bypassing the browser cache) so an
+// update never mixes old and new files; fall back to the cached copy when offline or the signal is slow.
+const VERSION = 'overload-v1.2.1';
 const SHELL = ['./', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/mark.svg',
   './js/app.js', './js/store.js', './js/data.js', './js/food.js', './js/ui.js', './js/workout.js', './js/picker.js', './js/body.js', './js/routines.js',
   './js/progress.js', './js/foodview.js', './js/charts.js', './js/progression.js', './js/splits.js', './js/nutrition.js', './js/voice.js', './js/bdximport.js'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(caches.open(VERSION).then(async (cache) => {
-    const hit = await cache.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => hit);
-    return hit || net;
-  }));
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const network = fetch(e.request, { cache: 'no-cache' }).then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; });
+    const cached = await cache.match(e.request, { ignoreSearch: true });
+    if (!cached) return network.catch(() => Response.error());
+    // slow or no signal (e.g. a gym basement): use the cached copy after 2.5 s
+    const timeout = new Promise((r) => setTimeout(() => r(cached), 2500));
+    try { return await Promise.race([network, timeout]); } catch { return cached; }
+  })());
 });

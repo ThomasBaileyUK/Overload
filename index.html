@@ -22,6 +22,29 @@
 <nav id="tabs" class="tabs" aria-label="Main"></nav>
 <div id="sheet" class="sheet" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
+<script>
+// Safety net: if the app's code fails to load (e.g. a half-finished update), clear the cached
+// app files and reload. Workouts live in separate storage and are never touched by this.
+(function () {
+  function repair() {
+    var go = function () { location.reload(); };
+    Promise.all([
+      navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : 0,
+      window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : 0
+    ]).then(go, go);
+  }
+  window.__repairOverload = repair;
+  setTimeout(function () {
+    if (window.__overloadBooted) return;
+    var tried = false;
+    try { tried = sessionStorage.getItem('overload-repair') === '1'; sessionStorage.setItem('overload-repair', '1'); } catch (e) {}
+    if (!tried) { repair(); return; }
+    var v = document.getElementById('view');
+    v.innerHTML = '<div style="padding:60px 24px;text-align:center"><h2 style="margin:0 0 8px">Overload didn\'t load</h2><p style="color:#9a9aa4">Your workouts are safe on this phone. Check you have signal, then tap below.</p><button id="ovl-fix" style="margin-top:16px;padding:14px 22px;border-radius:14px;border:0;background:#4a5bff;color:#fff;font:600 16px system-ui">Reload the app</button></div>';
+    document.getElementById('ovl-fix').onclick = function () { try { sessionStorage.removeItem('overload-repair'); } catch (e) {} repair(); };
+  }, 4000);
+})();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
