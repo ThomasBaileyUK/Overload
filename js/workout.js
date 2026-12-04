@@ -1,6 +1,6 @@
 // Active workout: fast set logging, suggestions, rest timer, voice, swaps.
 import { state, save, getEx, getRoutine, historyFor, variantsOf, uid, boditraxDue, setExSetting, todaysPlan } from './store.js';
-import { suggest, warmups, fmtE, avgEffort, afterSet } from './progression.js';
+import { suggest, warmups, fmtE, avgEffort, afterSet, rirPlan, fmtAim, FAIL_TOL } from './progression.js';
 import { parseSet, speechSupported, listen } from './voice.js';
 import { navReplace, esc, wLabel, dispW, toKg, stepWeight, dispStep, fmtEffort, effortClass, clock, icon, on, render, nav, sheet, closeSheet, updateSheet, toast, confirmSheet, unlockAudio, beep, units, actions } from './ui.js';
 import { EQUIP } from './data.js';
@@ -16,7 +16,7 @@ function makeEntry(exId, sets) {
     const sib = variantsOf(ex.mv).filter((v) => v.id !== exId && v.eq === ex.eq).map((v) => historyFor(v.id)[0]).filter(Boolean)[0];
     w = sib ? sib.sets[0].w : ex.eq === 'BB' ? 20 : 0;
   }
-  return { exId, planned: sets, target: sug.target, sug, plan: sug.plan, sets: [], draftW: w, draftR: sug.target, pending: null, tip: null, note: '' };
+  return { exId, planned: sets, extra: 0, target: sug.target, sug, plan: sug.plan, sets: [], draftW: w, draftR: sug.target, pending: null, tip: null, note: '' };
 }
 
 export function startWorkout(routineId, { express = false, ease = false } = {}) {
@@ -37,6 +37,15 @@ export function startEmpty() {
 }
 
 const A = () => state.active;
+
+// Planned reps left in the tank for set k of an entry. Sets added after the plan (the auto-added
+// to-failure set, or any extra you log) aim for failure.
+export function rirFor(e, k) {
+  const ex = getEx(e.exId);
+  const base = e.planned - (e.extra || 0);
+  if (k >= base) return 0;
+  return rirPlan(base, ex?.lastFail !== false)[k] ?? 0;
+}
 
 // ---------- rendering ----------
 export function viewWorkout() {
@@ -78,6 +87,11 @@ function entryCard(e, i, open) {
   if (!chips.includes(e.draftR)) chips.push(e.draftR), chips.sort((a, b) => a - b);
   const short = e.draftR < e.target;
   const isBW = ex.eq === 'BW';
+  const k = e.sets.length;
+  const aim = rirFor(e, k);
+  const isExtra = e.extra && k >= e.planned - e.extra && k < e.planned;
+  const lastPlanned = k === e.planned - 1;
+  const freeW = ['BB', 'DB'].includes(ex.eq);
   return `<section class="entry open">${head}
     <div class="entry-body">
       <div class="entry-tools">
@@ -94,7 +108,9 @@ function entryCard(e, i, open) {
       <div class="logger">
         ${e.tip ? `<div class="coach">${icon('sparkle')} ${esc(e.tip)}</div>` : ''}
         ${side ? `<div class="sides"><span class="${side === 'L' ? 'on' : 'done'}">Left${e.pending ? ` ✓ ${e.pending.reps}` : ''}</span><span class="${side === 'R' ? 'on' : ''}">Right</span></div>` : ''}
-        <div class="lg-label">Set ${e.sets.length + 1}${side ? ` · ${side === 'L' ? 'left' : 'right'} side` : ''}${e.sets.length >= e.planned ? ' (extra)' : ''} · target ${e.target} reps</div>
+        <div class="lg-label">Set ${k + 1}${side ? ` · ${side === 'L' ? 'left' : 'right'} side` : ''}${isExtra ? ' · added set' : k >= e.planned ? ' (extra)' : ''} · target ${e.target} reps</div>
+        <div class="aim ${aim === 0 ? 'fail' : ''}"><span>Aim</span><b>${aim === 0 ? 'Go to failure' : `Stop with ${aim} left`}</b>${aim === 0 && freeW ? '<em>Use safeties or a spotter</em>' : ''}</div>
+        ${isExtra ? `<button class="linkbtn sm skipx" data-act="skipExtra" data-i="${i}">Skip the added set</button>` : ''}
         <div class="wrow">
           <button class="step" data-act="w" data-i="${i}" data-n="-1" aria-label="Less weight">${icon('minus')}</button>
           <label class="wval"><input type="text" inputmode="decimal" value="${dispW(e.draftW)}" data-on="wInput" data-i="${i}" aria-label="Weight"><span>${isBW ? '+' : ''}${units()}</span></label>
@@ -102,12 +118,16 @@ function entryCard(e, i, open) {
         </div>
         <div class="wstep muted">± ${dispStep(ex.step)} ${units()} per tap${isBW ? ' · added weight' : ''}</div>
         <div class="reps">${chips.map((r) => `<button class="rep ${r === e.draftR ? 'sel' : ''} ${r < e.target ? 'under' : ''} ${r === e.target ? 'tgt' : ''}" data-act="reps" data-i="${i}" data-r="${r}">${r}</button>`).join('')}
-          <button class="rep more" data-act="repsAdj" data-i="${i}" data-n="1" aria-label="More reps">+</button></div>
+          <button class="rep more" data-act="repsAdj" data-i="${i}" data-n="1" aria-label="More reps">+</button>
+          <button class="rep more other" data-act="repsCustom" data-i="${i}" aria-label="Type a rep count">Other</button></div>
         ${short
-          ? `<div class="lg-label">Fell short of ${e.target} → logged as <b class="eff neg">${e.draftR - e.target}</b></div>
-             <button class="btn danger-soft wide" data-act="logSet" data-i="${i}" data-e="${e.draftR - e.target}">Log set · ${e.draftR} reps (${e.draftR - e.target})</button>`
-          : `<div class="lg-label">Reps left in the tank? <span class="muted">tap to log</span></div>
-             <div class="efforts">${[0, 1, 2, 3, 4].map((v) => `<button class="effbtn e${v}" data-act="logSet" data-i="${i}" data-e="${v}"><b>${v === 0 ? '0' : '+' + v}</b><span>${['max', '1 left', '2 left', '3 left', 'too easy'][v]}</span></button>`).join('')}</div>`}
+          ? (aim === 0
+            ? `<div class="lg-label">Failed at ${e.draftR} (target ${e.target}) → logged as <b class="eff neg">${e.draftR - e.target}</b>${e.target - e.draftR <= FAIL_TOL ? ' <span class="muted">· fine on a to-failure set</span>' : ''}</div>
+             <button class="btn ${e.target - e.draftR <= FAIL_TOL ? 'primary' : 'danger-soft'} wide" data-act="logSet" data-i="${i}" data-e="${e.draftR - e.target}">Log set · failed at ${e.draftR}</button>`
+            : `<div class="lg-label">Fell short of ${e.target} → logged as <b class="eff neg">${e.draftR - e.target}</b></div>
+             <button class="btn danger-soft wide" data-act="logSet" data-i="${i}" data-e="${e.draftR - e.target}">Log set · ${e.draftR} reps (${e.draftR - e.target})</button>`)
+          : `<div class="lg-label">Reps left in the tank? <span class="muted">tap to log${aim === 0 && lastPlanned && !e.extra && ex.lastFail !== false ? ' · any left adds one more set' : ''}</span></div>
+             <div class="efforts">${[0, 1, 2, 3, 4].map((v) => `<button class="effbtn e${v} ${v === aim ? 'aimed' : ''}" data-act="logSet" data-i="${i}" data-e="${v}"><b>${v === 0 ? '0' : '+' + v}</b><span>${v === aim ? 'aim' : ['failure', '1 left', '2 left', '3 left', 'too easy'][v]}</span></button>`).join('')}</div>`}
       </div>
     </div></section>`;
 }
@@ -118,8 +138,9 @@ function setsSummary(sets) {
   return sets.map((x) => `<b>${dispW(x.w)}</b>×${x.sides ? `${x.sides.L.reps}/${x.sides.R.reps}` : x.reps}`).join(', ') + ' ' + units();
 }
 function setRow(x, i, j) {
+  const aimT = x.tgtRir != null ? ` <small class="aimtag">aim ${x.tgtRir === 0 ? 'fail' : '+' + x.tgtRir}</small>` : '';
   const reps = x.sides ? `<span class="lr">L ${x.sides.L.reps} <i class="eff ${effortClass(x.sides.L.effort)}">${fmtEffort(x.sides.L.effort)}</i> · R ${x.sides.R.reps} <i class="eff ${effortClass(x.sides.R.effort)}">${fmtEffort(x.sides.R.effort)}</i></span>` : `× ${x.reps}`;
-  return `<li><button data-act="editSet" data-i="${i}" data-j="${j}"><span class="sn">${j + 1}</span><span class="sw">${wLabel(x.w)}</span><span class="sx">${reps}</span><span class="eff ${effortClass(x.effort)}">${fmtEffort(x.effort)}</span></button>${x.note ? `<div class="setnote">${icon('edit')} ${esc(x.note)}</div>` : ''}</li>`;
+  return `<li><button data-act="editSet" data-i="${i}" data-j="${j}"><span class="sn">${j + 1}</span><span class="sw">${wLabel(x.w)}</span><span class="sx">${reps}${aimT}</span><span class="eff ${effortClass(x.effort)}">${fmtEffort(x.effort)}</span></button>${x.note ? `<div class="setnote">${icon('edit')} ${esc(x.note)}</div>` : ''}</li>`;
 }
 
 // ---------- rest timer ----------
@@ -157,6 +178,8 @@ on({
   wInput: (el) => { const e = ent(el); const v = toKg(el.value); if (v != null) { e.draftW = v; save(); } },
   reps: (el) => { const e = ent(el); e.draftR = +el.dataset.r; save(); render(); },
   repsAdj: (el) => { const e = ent(el); e.draftR = Math.max(0, e.draftR + +el.dataset.n); save(); render(); },
+  repsCustom: (el) => repsSheet(+el.dataset.i),
+  skipExtra: (el) => { const i = +el.dataset.i, e = A().entries[i]; e.planned = Math.max(e.sets.length, e.planned - e.extra); e.extra = 0; e.tip = null; advance(i); save(); render(); },
   logSet: (el) => {
     unlockAudio();
     const i = +el.dataset.i; const e = A().entries[i];
@@ -208,12 +231,24 @@ export function logSet(i, { w, reps, effort }) {
   } else {
     set = { w, reps, effort, t: Date.now() };
   }
+  const k = e.sets.length;
+  const base = e.planned - (e.extra || 0);
+  set.tgtRir = rirFor(e, k);
+  if (k >= base) set.extra = true;
   e.sets.push(set);
-  const k = e.sets.length - 1;
+  // Last set aimed for failure but you had reps left: add one more set at the same weight, to failure.
+  const addExtra = ex.lastFail !== false && set.tgtRir === 0 && k === e.planned - 1 && !e.extra && set.effort > 0;
+  if (addExtra) { e.planned += 1; e.extra = 1; }
   const plannedNext = e.plan && e.plan[k + 1] ? Math.round((e.plan[k + 1].w + (set.w - (e.plan[k]?.w ?? set.w))) * 100) / 100 : set.w;
-  const coach = afterSet({ w: set.w, reps: set.reps, effort: set.effort, target: e.target, step: ex.step, setIndex: k, planned: e.planned, action: e.sug.action, plannedNext: Math.max(0, plannedNext) });
+  const coach = afterSet({ w: set.w, reps: set.reps, effort: set.effort, target: e.target, step: ex.step, setIndex: k, planned: e.planned, action: e.sug.action, plannedNext: Math.max(0, plannedNext), tgtRir: set.tgtRir, nextRir: k + 1 < e.planned ? rirFor(e, k + 1) : null });
   e.draftW = coach.next;
   e.tip = coach.tip;
+  if (addExtra) {
+    e.draftW = set.effort >= 4 ? Math.round((set.w + ex.step) * 1000) / 1000 : set.w;
+    e.tip = `You had ${set.effort >= 4 ? 'plenty' : set.effort} left, so one more set has been added${set.effort >= 4 ? `, up to ${wLabel(e.draftW)}` : ' at the same weight'}: go to failure. Don't need it? Skip it.`;
+  } else if (set.extra && set.effort > 0) {
+    e.tip = `Still ${set.effort} left on the added set — the weight goes up sooner next time.`;
+  }
   if (set.sides && Math.abs(set.sides.L.reps - set.sides.R.reps) >= 2) {
     const weak = set.sides.L.reps < set.sides.R.reps ? 'left' : 'right';
     e.tip = (e.tip ? e.tip + ' ' : '') + `Your ${weak} side is ${Math.abs(set.sides.L.reps - set.sides.R.reps)} reps behind — start the next set with it.`;
@@ -221,13 +256,30 @@ export function logSet(i, { w, reps, effort }) {
   e.draftR = e.target;
   const rest = Math.round(ex.rest * (state.settings.restScale || 1));
   a.rest = { until: Date.now() + rest * 1000, total: rest, beeped: false };
-  if (e.sets.length >= e.planned) {
-    const next = a.entries.findIndex((x, n) => n > i && x.sets.length < x.planned);
-    const any = next >= 0 ? next : a.entries.findIndex((x) => x.sets.length < x.planned);
-    if (any >= 0) a.cur = any;
-  }
+  advance(i);
   save(); render();
   if (a.cur !== i) setTimeout(() => document.querySelector('.entry.open')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}
+
+function advance(i) {
+  const a = A(), e = a.entries[i];
+  if (e.sets.length < e.planned) return;
+  const next = a.entries.findIndex((x, n) => n > i && x.sets.length < x.planned);
+  const any = next >= 0 ? next : a.entries.findIndex((x) => x.sets.length < x.planned);
+  if (any >= 0) a.cur = any;
+}
+
+function repsSheet(i) {
+  const e = A().entries[i];
+  sheet(`<h3>Reps for this set</h3><p class="muted">For anything outside the quick buttons, e.g. failing at 2 reps or a long set of 25.</p>
+    <div class="form"><label>Reps<input type="number" inputmode="numeric" id="rc-r" min="0" max="100" value="${e.draftR}"></label></div>
+    <button class="btn primary wide" data-act="saveRepsCustom">Use these reps</button>`);
+  setTimeout(() => { const el = document.getElementById('rc-r'); el?.focus(); el?.select(); }, 250);
+  actions.saveRepsCustom = () => {
+    const r = parseInt(document.getElementById('rc-r').value, 10);
+    if (Number.isNaN(r) || r < 0 || r > 100) { toast('Enter 0–100 reps'); return; }
+    e.draftR = r; save(); closeSheet(); render();
+  };
 }
 
 function editSet(i, j) {
@@ -292,6 +344,7 @@ export function exSettingsSheet(id) {
     <div class="form">
       <label>Machine set-up notes<textarea id="xs-notes" rows="2" placeholder="e.g. Seat 4, back pad 2, handles in middle">${esc(ex.notes)}</textarea></label>
       <div class="row gap"><label class="grow">Weight step (kg)<input id="xs-step" type="text" inputmode="decimal" value="${ex.step}"></label><label class="grow">Rest (sec)<input id="xs-rest" type="number" inputmode="numeric" value="${ex.rest}"></label></div>
+      <label class="toggle"><input type="checkbox" id="xs-fail" ${ex.lastFail !== false ? 'checked' : ''}><span><b>Take the last set to failure</b> — earlier sets stop with reps left (e.g. +2, +1), the last set goes to 0. Turn off for lifts you can't fail safely without a spotter; the last set then aims for +1.</span></label>
       <label class="toggle"><input type="checkbox" id="xs-uni" ${ex.uni ? 'checked' : ''}><span><b>Log each side separately</b> — left and right reps per set (single-arm or single-leg work). Progression follows your weaker side.</span></label>
       <div class="row gap"><label class="grow">Rep range low<input id="xs-lo" type="number" inputmode="numeric" value="${ex.range[0]}"></label><label class="grow">Rep range high<input id="xs-hi" type="number" inputmode="numeric" value="${ex.range[1]}"></label></div>
     </div>
@@ -300,7 +353,7 @@ export function exSettingsSheet(id) {
   actions.saveExSettings = () => {
     const step = parseFloat(document.getElementById('xs-step').value), rest = parseInt(document.getElementById('xs-rest').value, 10);
     const lo = parseInt(document.getElementById('xs-lo').value, 10), hi = parseInt(document.getElementById('xs-hi').value, 10);
-    const patch = { notes: document.getElementById('xs-notes').value.trim(), uni: document.getElementById('xs-uni').checked };
+    const patch = { notes: document.getElementById('xs-notes').value.trim(), uni: document.getElementById('xs-uni').checked, lastFail: document.getElementById('xs-fail').checked };
     if (step > 0) patch.step = step; if (rest > 0) patch.rest = rest;
     if (lo > 0 && hi >= lo) patch.range = [lo, hi];
     setExSetting(id, patch);

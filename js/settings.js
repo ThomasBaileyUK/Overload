@@ -53,7 +53,8 @@ function vizCalories() {
 }
 
 const FAQ = [
-  ['How does the app choose my next weight?', `<p>It uses <b>double progression</b>: reps first, then weight. Each exercise has a rep range (e.g. 8–12).</p>${vizProgression()}<p>Rules: every set at the top of the range with avg +1 or better → weight up · avg +4 → bigger jump · targets hit → add a rep · some sets short → repeat · short twice, or avg below −2 → drop a step · no progress for 3 sessions → try a lighter week or a different variant.</p>`],
+  ['How does the app choose my next weight?', `<p>It uses <b>double progression</b>: reps first, then weight. Each exercise has a rep range (e.g. 8–12).</p>${vizProgression()}<p>Each set is judged against its aim (e.g. +2, +1, then the last set to failure). Rules: every set at the top of the range and on plan or easier → weight up · much easier than planned → bigger jump · targets hit → add a rep · some sets short → repeat · short twice, or well short → drop a step · no progress for 3 sessions → try a lighter week or a different variant.</p><p>The last set and any added set count half, and failing up to 2 reps short of the target on them still counts as on plan, because failing is the point. Falling further short is flagged so you can look at why.</p>`],
+  ['What are the aims on each set?', `<p>Each set has a planned number of reps left in the tank. Earlier sets stop short so you don't burn out early, and the last set goes to failure:</p><figure class="viz"><div class="eqn"><span class="eq-b">Set 1<small>stop with 2 left</small></span><i>→</i><span class="eq-b">Set 2<small>stop with 1 left</small></span><i>→</i><span class="eq-b acc">Last set<small>to failure</small></span></div><figcaption>4 sets: +3, +2, +1, failure. Your aim is highlighted on the rating buttons.</figcaption></figure><p>Log what actually happened. If a set is 2+ easier than planned, the next set goes up a step; much harder, it comes down. Had reps left on the last set? One more set is added at the same weight, to failure — skip it if you don't want it.</p><p>Turn off "Take the last set to failure" in an exercise's settings for lifts you can't fail safely (e.g. barbell squat without safeties). Need an odd rep count, like failing at 2? Tap <b>Other</b> on the rep buttons.</p>`],
   ['What does "reps left in the tank" mean?', vizTank()],
   ['I\'m struggling on a later set. Keep the weight or drop it?', vizStruggle()],
   ['Why does each machine have its own numbers?', `<p>A cable shoulder press and a dumbbell shoulder press load you differently, so each variant keeps its own weights, history and suggestions. Swap machines mid-workout and the app picks up that machine's numbers.</p><p>If you change weight between sets (20 → 22.5 → 25), it remembers each set's weight and plans the same pattern next time.</p>`],
@@ -61,6 +62,7 @@ const FAQ = [
   ['How much should I train each muscle?', vizVolume()],
   ['Single-arm and single-leg exercises', `<p>These log left and right separately. Progression follows your <b>weaker</b> side, and the app tells you when one side is 2+ reps behind so you can lead with it.</p>`],
   ['How are my calories worked out?', vizCalories()],
+  ['Logging food: scanning labels and building meals', `<p><b>Packets:</b> Food → Log → <b>Scan label</b> and photograph the nutrition table (flat, in focus, filling most of the frame). It's read on your phone, then you check the numbers, name it and say how much you had. A ✓ shows when the calories match the protein, carbs and fat.</p><p><b>Cooked meals:</b> <b>Build a meal</b>, add each ingredient (scan the packets; onion, garlic, coriander, spices, veg and meat are built in), set how many portions it makes, and log a portion. It's saved for next time.</p><p><b>Regulars:</b> everything you log appears in Quick add with your usual amount. Star your daily ones and “Add all ★” logs them in one tap.</p>`],
   ['How do I get my Boditrax results in?', `<p>Screenshot <b>Your Latest Scan</b> (two screenshots), plus the <b>Muscle</b>, <b>Fat</b> and <b>Water</b> screens. Then Body → + Reading → <b>Choose screenshots</b> and pick them all; the app reads them on your phone and fills in the reading for you to check.</p>`],
 ];
 
@@ -119,7 +121,7 @@ export function viewSettings() {
   </div>
 
   <button class="btn ghost danger-text wide mt" data-act="resetAll">Erase all data</button>
-  <p class="hint center">Overload · v1.5</p>`;
+  <p class="hint center">Overload · v1.8</p>`;
 }
 
 on({

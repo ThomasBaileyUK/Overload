@@ -1,9 +1,9 @@
 // Offline support. Network-first: always try the latest files (bypassing the browser cache) so an
 // update never mixes old and new files; fall back to the cached copy when offline or the signal is slow.
-const VERSION = 'overload-v1.5.0';
+const VERSION = 'overload-v1.8.0';
 const SHELL = ['./', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/mark.svg',
   './js/app.js', './js/store.js', './js/data.js', './js/food.js', './js/ui.js', './js/workout.js', './js/picker.js', './js/body.js', './js/routines.js',
-  './js/progress.js', './js/foodview.js', './js/charts.js', './js/progression.js', './js/splits.js', './js/nutrition.js', './js/voice.js', './js/bdximport.js', './js/onboard.js', './js/settings.js', './js/figure.js', './js/ocr.js'];
+  './js/progress.js', './js/foodview.js', './js/charts.js', './js/progression.js', './js/splits.js', './js/nutrition.js', './js/voice.js', './js/bdximport.js', './js/onboard.js', './js/settings.js', './js/figure.js', './js/ocr.js', './js/foodlog.js', './js/fooddb.js', './js/labelparse.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

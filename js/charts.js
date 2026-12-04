@@ -17,28 +17,29 @@ function niceTicks(min, max, count = 4) {
 const fmtDate = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** points: [{x: timestamp, y: number, label?}] */
-export function lineChart(points, { unit = '', height = 190, fmt = (v) => (Math.round(v * 10) / 10).toString(), band = null, ariaLabel = 'Chart' } = {}) {
+export function lineChart(points, { unit = '', height = 190, fmt = (v) => (Math.round(v * 10) / 10).toString(), band = null, ariaLabel = 'Chart', ghost = [] } = {}) {
   if (!points.length) return `<div class="chart-empty">No data yet</div>`;
   const W = 340, H = height, L = 38, R = 14, T = 14, B = 26;
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  const xs = points.map((p) => p.x), ys = points.concat(ghost).map((p) => p.y);
   let x0 = Math.min(...xs), x1 = Math.max(...xs);
   if (x0 === x1) { x0 -= 864e5 * 3; x1 += 864e5 * 3; }
   const ticks = niceTicks(Math.min(...ys, band ? band[0] : Infinity), Math.max(...ys, band ? band[1] : -Infinity));
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
   const sx = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
   const sy = (y) => T + (1 - (y - y0) / (y1 - y0 || 1)) * (H - T - B);
-  const pts = points.map((p) => ({ px: Math.round(sx(p.x) * 10) / 10, py: Math.round(sy(p.y) * 10) / 10, x: p.x, y: p.y, label: p.label || '' }));
+  const pts = points.map((p) => ({ px: Math.round(sx(p.x) * 10) / 10, py: Math.round(sy(p.y) * 10) / 10, x: p.x, y: p.y, label: p.label || '', dim: !!p.dim }));
   const path = pts.map((p, i) => (i ? 'L' : 'M') + p.px + ' ' + p.py).join(' ');
   const area = `${path} L${pts[pts.length - 1].px} ${H - B} L${pts[0].px} ${H - B} Z`;
   const grid = ticks.map((t) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}"/><text class="tick" x="${L - 6}" y="${sy(t) + 3.5}" text-anchor="end">${esc(fmt(t))}</text>`).join('');
   const xt = [x0, (x0 + x1) / 2, x1].map((x, i) => `<text class="tick" x="${sx(x)}" y="${H - 8}" text-anchor="${['start', 'middle', 'end'][i]}">${fmtDate(x)}</text>`).join('');
   const bandRect = band ? `<rect class="band" x="${L}" width="${W - L - R}" y="${sy(band[1])}" height="${Math.max(0, sy(band[0]) - sy(band[1]))}"/>` : '';
-  const dots = pts.length <= 40 ? pts.map((p) => `<circle class="dot" cx="${p.px}" cy="${p.py}" r="3.5"/>`).join('') : '';
+  const dots = pts.length <= 40 ? pts.map((p) => `<circle class="dot${p.dim ? ' dim' : ''}" cx="${p.px}" cy="${p.py}" r="3.5"/>`).join('') : '';
+  const ghosts = ghost.map((g) => `<circle class="ghost" cx="${Math.round(sx(g.x) * 10) / 10}" cy="${Math.round(sy(g.y) * 10) / 10}" r="2.5"/>`).join('');
   const last = pts[pts.length - 1];
   const data = esc(JSON.stringify({ unit, pts: pts.map((p) => [p.px, p.py, fmtDate(p.x), fmt(p.y), p.label]) }));
   return `<div class="chart" data-chart="${data}" role="img" aria-label="${esc(ariaLabel)}">
 <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bandRect}${grid}<line class="axis" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>
-<path class="area" d="${area}"/><path class="line" d="${path}"/>${dots}
+${ghosts}<path class="area" d="${area}"/><path class="line" d="${path}"/>${dots}
 <circle class="end" cx="${last.px}" cy="${last.py}" r="5"/>${xt}
 <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" style="display:none"/><circle class="hl" r="6" cx="0" cy="0" style="display:none"/></svg>
 <div class="tip" hidden></div></div>`;

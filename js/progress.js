@@ -1,7 +1,7 @@
 // Progress: weekly volume per muscle, trends, insights, exercise and session analysis.
 import { state, save, getEx, historyFor, weekStart, sessionsInWeek, setExSetting } from './store.js';
 import { MUSCLES, EQUIP, DAYS } from './data.js';
-import { suggest, sessionE1rm, e1rm, bestSet, avgEffort, fmtE, comebackFactor } from './progression.js';
+import { suggest, sessionE1rm, e1rm, bestSet, avgEffort, fmtE, comebackFactor, computeStrengthTrend, TREND_RELIABLE, TREND_MAX_REPS, e1rmInfo } from './progression.js';
 import { lineChart, columnChart, bandBars } from './charts.js';
 import { esc, on, render, nav, wLabel, dispW, units, fmtDur, fmtDay, icon, effortClass, fmtEffort, confirmSheet, LB } from './ui.js';
 import { exSettingsSheet, sessionSummary } from './workout.js';
@@ -108,7 +108,13 @@ export function viewExercise(id) {
   const h = historyFor(id);
   const s = suggest(ex, h);
   const asc = h.slice().reverse();
-  const e1 = asc.map((x) => ({ x: new Date(x.date).getTime(), y: conv(sessionE1rm(x.sets)), label: x.sets.map((z) => z.reps).join('/') + ' reps' }));
+  const e1 = asc.map((x) => {
+    const inf = e1rmInfo(x.sets);
+    const hiRep = inf.set && inf.set.reps > TREND_MAX_REPS;
+    const dim = inf.low || hiRep;
+    return { x: new Date(x.date).getTime(), y: conv(inf.v), dim, hiRep, low: inf.low, label: x.sets.map((z) => z.reps).join('/') + ' reps' + (dim ? ` · lower confidence (${hiRep ? 'over 12 reps' : 'no set within 2 of failure'})` : '') };
+  });
+  const anyDim = e1.some((p) => p.dim), allDim = e1.length && e1.every((p) => p.hiRep);
   const top = asc.map((x) => ({ x: new Date(x.date).getTime(), y: conv(Math.max(...x.sets.map((z) => z.w))) }));
   const eff = asc.map((x) => ({ x: new Date(x.date).getTime(), y: avgEffort(x.sets) ?? 0 }));
   const best = h.length ? Math.max(...h.map((x) => sessionE1rm(x.sets))) : 0;
@@ -118,7 +124,7 @@ export function viewExercise(id) {
   <div class="row gap"><button class="btn ghost grow" data-act="exSettingsBtn" data-id="${id}">${icon('gear')} Machine settings</button></div>
   ${h.length ? `
   <div class="stats"><div class="stat"><span>Best est. 1RM</span><b>${dispW(best)}<small>${units()}</small></b></div><div class="stat"><span>Sessions</span><b>${h.length}</b></div><div class="stat"><span>Last</span><b class="sm">${fmtDay(h[0].date)}</b></div></div>
-  <div class="card"><div class="card-h"><h2>Estimated 1-rep max</h2><span class="muted sm">${units()}</span></div>${lineChart(e1, { unit: units(), ariaLabel: 'Estimated one rep max over time' })}<p class="hint">Combines weight, reps and reps left in the tank so you can compare sessions even when the rep count changes.</p></div>
+  <div class="card"><div class="card-h"><h2>Estimated 1-rep max</h2><span class="muted sm">${units()}</span></div>${lineChart(e1, { unit: units(), ariaLabel: 'Estimated one rep max over time' })}<p class="hint">Combines weight, reps and reps left in the tank so you can compare sessions even when the rep count changes. Uses your sets rated +2 or closer to failure, where the rating is most accurate.</p>${allDim ? `<p class="early">Lower confidence: these sets are over 12 reps, where one-rep-max estimates get less accurate. They're tracked here but left out of your overall strength trend.</p>` : anyDim ? `<p class="early">Dashed points are lower confidence: the best set was over 12 reps, or no set got within 2 reps of failure. Only sets rated +2 or closer (and 12 reps or fewer) give a confident estimate.</p>` : ''}</div>
   <div class="card"><div class="card-h"><h2>Working weight</h2><span class="muted sm">${units()}</span></div>${lineChart(top, { unit: units(), ariaLabel: 'Top weight over time' })}</div>
   <div class="card"><div class="card-h"><h2>Average reps left in the tank</h2></div>${lineChart(eff, { fmt: (v) => fmtE(v), band: [0, 3], ariaLabel: 'Average effort over time' })}<p class="hint">Shaded zone 0 to +3 = productive effort for muscle growth. Consistently above it means the weight's too light.</p></div>
   <div class="card"><div class="card-h"><h2>History</h2></div><div class="list">${h.map((x) => `<div class="li static"><div><div class="li-t">${fmtDay(x.date)} · target ${x.target}</div>${chips(x.sets)}${x.note ? `<div class="hnote">${icon('edit')} ${esc(x.note)}</div>` : ''}</div></div>`).join('')}</div></div>` : '<div class="card empty-card"><p class="muted">No sessions on this exact machine/variant yet.</p></div>'}`;
@@ -161,43 +167,20 @@ export function viewSession(id, justDone) {
 on({ delSession: (el) => confirmSheet('Delete workout?', 'It will be removed from history and progression.', 'Delete', () => { state.sessions = state.sessions.filter((x) => x.id !== el.dataset.id); save(true); nav('#/progress'); }) });
 
 // ---------- Overall strength trend (Today screen) ----------
-// Each exercise's estimated 1-rep max (combines weight, reps and reps-in-reserve) is compared with the
-// first time you did that exercise; the weekly line is the average % change across everything you trained.
-export function strengthTrend(weeks = 12) {
-  const byEx = {};
-  for (const s of state.sessions) for (const e of s.entries) {
-    const v = sessionE1rm(e.sets);
-    if (v > 0) (byEx[e.exId] ||= []).push({ t: new Date(s.date).getTime(), v });
-  }
-  const ids = Object.keys(byEx).filter((id) => byEx[id].length >= 1);
-  if (!ids.length) return null;
-  for (const id of ids) byEx[id].sort((a, b) => a.t - b.t);
-  const ws0 = weekStart().getTime();
-  const pts = [];
-  for (let i = weeks - 1; i >= 0; i--) {
-    const a = ws0 - i * 7 * 864e5, b = a + 7 * 864e5;
-    const ch = [];
-    for (const id of ids) {
-      const inWeek = byEx[id].filter((x) => x.t >= a && x.t < b);
-      if (!inWeek.length) continue;
-      const base = byEx[id][0].v;
-      ch.push((Math.max(...inWeek.map((x) => x.v)) / base - 1) * 100);
-    }
-    if (ch.length) pts.push({ x: a + 3.5 * 864e5, y: Math.round((ch.reduce((p, c) => p + c, 0) / ch.length) * 10) / 10, label: `${ch.length} exercise${ch.length > 1 ? 's' : ''}` });
-  }
-  // per exercise: first ever vs latest
-  const per = ids.filter((id) => byEx[id].length >= 2).map((id) => ({ id, pct: (byEx[id][byEx[id].length - 1].v / byEx[id][0].v - 1) * 100 }));
-  const avg = per.length ? per.reduce((p, c) => p + c.pct, 0) / per.length : null;
-  const up = per.filter((p) => p.pct > 0.5).length, down = per.filter((p) => p.pct < -0.5).length;
-  return { pts, avg, up, down, n: per.length };
-}
+export function strengthTrend(weeks = 12) { return computeStrengthTrend(state.sessions, { weeks }); }
 
 export function strengthCard() {
   const t = strengthTrend();
-  if (!t || !t.pts.length) return '';
+  if (!t.pts.length && !t.lowConf.length) return '';
   const sign = (v) => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10) + '%';
+  const names = t.lowConf.map((id) => getEx(id)?.name).filter(Boolean);
+  const low = names.length ? `<p class="hint">Not in this trend: ${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? ` and ${names.length - 3} more` : ''}. Sets over 12 reps give less accurate estimates, so they're tracked on each exercise's own page instead.</p>` : '';
+  const chart = t.pts.length >= 2
+    ? lineChart(t.pts, { unit: '%', ghost: t.ghost, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + '%', ariaLabel: 'Strength change, 3-week rolling average' })
+    : '<p class="muted sm">Your trend starts the next time you repeat an exercise.</p>';
   return `<div class="card"><div class="card-h"><h2>Strength trend</h2><button class="linkbtn sm" data-go="#/progress">Details</button></div>
     ${t.avg != null ? `<div class="headline"><b class="${t.avg >= 0 ? 'good' : 'bad'}">${sign(t.avg)}</b><span>average across ${t.n} exercise${t.n > 1 ? 's' : ''} since you started · ${t.up} up, ${t.down} down</span></div>` : ''}
-    ${t.pts.length >= 2 ? lineChart(t.pts, { unit: '%', fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + '%', ariaLabel: 'Average strength change by week' }) : '<p class="muted sm">Train a couple more weeks to see the trend line.</p>'}
-    <p class="hint">Each exercise's weight and reps (and reps left in the tank) are turned into an estimated one-rep max, compared with the first time you did it, then averaged across everything you trained that week.</p></div>`;
+    ${chart}
+    ${t.pts.length && !t.reliable ? `<p class="early">Early days: trends become more reliable after ${TREND_RELIABLE} sessions (${t.count} so far).</p>` : ''}
+    <p class="hint">Line = 3-week rolling average, so one off day doesn't show as a dip; faint dots are single sessions. Each exercise's sets near failure (+2 or closer, 12 reps or fewer) become an estimated one-rep max, compared with the first time you did it.</p>${low}</div>`;
 }

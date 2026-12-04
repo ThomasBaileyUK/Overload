@@ -4,6 +4,7 @@ import { planOptions } from './splits.js';
 import { esc, on, actions, setRender, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDur, fmtDay, sheetOpen, trackNav, goBack } from './ui.js';
 import { viewWorkout, restBar, ensureTicker, startEmpty, sessionSummary } from './workout.js';
 import { viewRoutines, viewRoutineEdit, startSheet, musclesOf, estMinutes, daysOff } from './routines.js';
+import { viewMeal, viewMyFoods } from './foodlog.js';
 import { viewProgress, viewExercise, viewSession, viewComeback, strengthCard } from './progress.js';
 import { viewBody, viewBodyForm, openBoditraxPrompt, bodyChangeCard } from './body.js';
 import { viewFood } from './foodview.js';
@@ -194,6 +195,8 @@ function route() {
     case 'session': return ['progress', viewSession(id, q.get('done') === '1' || justFinished === id)];
     case 'body': return ['body', id ? viewBodyForm(id) : viewBody()];
     case 'food': return ['food', viewFood()];
+    case 'meal': return ['food', viewMeal(id)];
+    case 'myfoods': return ['food', viewMyFoods()];
     case 'schedule': return ['today', viewSchedule()];
     case 'settings': return ['today', viewSettings()];
     case 'comeback': return ['progress', viewComeback()];

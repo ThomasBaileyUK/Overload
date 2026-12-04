@@ -3,9 +3,11 @@ import { state, save, latestBoditrax, weekKey, sessionsInWeek, weekStart } from 
 import { DAYS, DAY_NAMES } from './data.js';
 import { bmr, targets, LIFESTYLE, GOALS, generatePlan, swapMeal, shoppingList, recipeMacros } from './nutrition.js';
 import { RECIPES, DIETS } from './food.js';
+import { viewLog } from './foodlog.js';
 import { esc, on, render, toast, icon, sheet, heightField, weightField, readHeight, readWeight, fmtBodyWeight } from './ui.js';
 
 let dayTab = (new Date().getDay() + 6) % 7;
+let foodTab = 'log';
 let showList = false;
 
 function trainingMinutes() {
@@ -41,7 +43,10 @@ export function viewFood() {
   const plan = state.mealPlans[wk];
   const goal = c.t ? c.t.goals[p.goal] : null;
   const prefs = state.mealPrefs;
-  return `<header class="page-head"><h1>Food</h1></header>
+  const tabs = `<header class="page-head"><h1>Food</h1></header>
+  <div class="seg">${[['log', 'Log'], ['plan', 'Targets & plan']].map(([k, l]) => `<button class="${foodTab === k ? 'sel' : ''}" data-act="foodTab" data-k="${k}">${l}</button>`).join('')}</div>`;
+  if (foodTab === 'log') return tabs + viewLog(goal);
+  return tabs + `
   <div class="card"><div class="card-h"><h2>Your numbers</h2></div>
     <div class="form grid2">
       <label>Sex (for BMR formula)<select data-on="prof" data-k="sex"><option value="male" ${p.sex === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.sex === 'female' ? 'selected' : ''}>Female</option></select></label>
@@ -103,6 +108,7 @@ on({
     state.profile[k] = v; if (k === 'sex') state.profile.sexSet = true; save();
     if (el.tagName === 'SELECT' || el._commit) render();
   },
+  foodTab: (el) => { foodTab = el.dataset.k; render(); },
   setGoal: (el) => { state.profile.goal = el.dataset.k; save(); render(); },
   toggleDiet: (el) => { const d = state.mealPrefs.diets; const k = el.dataset.k; state.mealPrefs.diets = d.includes(k) ? d.filter((x) => x !== k) : [...d, k]; save(); render(); },
   avoid: (el) => { state.mealPrefs.avoid = el.value; save(); },

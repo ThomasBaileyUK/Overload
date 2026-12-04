@@ -17,6 +17,12 @@ const DEFAULT = () => ({
   boditrax: [],
   mealPlans: {},
   mealPrefs: { diets: [], avoid: '', snacks: 2 },
+  foodLog: {},
+  myFoods: [],
+  myMeals: [],
+  foodUse: {},
+  foodPins: [],
+  mealDraft: null,
   lastBackup: null,
   boditraxSnooze: null,
 });
@@ -64,7 +70,7 @@ export function getEx(id) {
   const base = BASE[id] || state.customExercises.find((e) => e.id === id);
   if (!base) return null;
   const o = state.exSettings[id] || {};
-  return { ...base, step: o.step ?? base.step, range: o.range ?? base.range, rest: o.rest ?? KIND_REST[base.kind] ?? 90, notes: o.notes || '', uni: o.uni ?? !!base.uni, custom: !BASE[id] };
+  return { ...base, step: o.step ?? base.step, range: o.range ?? base.range, rest: o.rest ?? KIND_REST[base.kind] ?? 90, notes: o.notes || '', uni: o.uni ?? !!base.uni, lastFail: o.lastFail ?? true, custom: !BASE[id] };
 }
 export function setExSetting(id, patch) { state.exSettings[id] = { ...(state.exSettings[id] || {}), ...patch }; save(); }
 export function variantsOf(mv) { return allExercises().filter((e) => e.mv === mv); }
