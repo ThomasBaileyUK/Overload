@@ -23,6 +23,9 @@ To roll back: **Settings → Pages → Branch** → pick `v1.1` → **Save**. To
 Your workout data stays on the phone and works with either version.
 
 ## Changelog
+- **v1.5** – Boditrax screenshots read inside the app (Choose screenshots, on-device text recognition); body figure from the Overload outline icons with brand-styled change states.
+- **v1.4.1** – Add the Shortcut button.
+- **v1.4** – first-launch setup (with cm/ft-in and kg/st-lb); routine editor Save button; Back returns where you came from; chip rows keep their place; Today shows strength trend and body changes; new body figure by sex; Settings FAQ with visuals, install guide, In development list; two-step Erase.
 - **v1.3** – Boditrax body parts: muscle and fat by body part, water split, physique type; import several screenshots at once with an iPhone Shortcut; body map with left/right balance.
 - **v1.2.2** – Boditrax import matched to the real Boditrax 2.0 screen (19 fields, body fat % calculated, Change column ignored).
 - **v1.2.1** – network-first caching; automatic repair if the app fails to load.

@@ -14,7 +14,7 @@ function chips(sets) {
 
 export function viewComeback() {
   const used = exercisesUsed();
-  const head = `<header class="page-head"><button class="iconbtn" data-go="#/today" aria-label="Back">${icon('back')}</button><h1 class="h-sm">Starting weights</h1></header>`;
+  const head = `<header class="page-head"><button class="iconbtn" data-back="#/today" aria-label="Back">${icon('back')}</button><h1 class="h-sm">Starting weights</h1></header>`;
   const how = `<div class="card prose"><p><b>How it works.</b> Strength holds for about 3 weeks off, then fades: after 3–5 weeks you start 8% lighter, after 5–10 weeks 15%, after 10–20 weeks 20%, and after longer breaks 30%.</p>
     <p>Then your first set of each exercise is the <b>weight finder</b>: log the reps and how many were left in the tank, and the app works out the weight that should give your target reps with 2 left. After that it climbs back two steps at a time to your previous best, because muscle memory makes regaining much faster than first-time gains.</p>
     <p>Tip: tick <b>Ease-in</b> when you start the workout (one fewer set per exercise) for your first session back.</p></div>`;
@@ -112,7 +112,7 @@ export function viewExercise(id) {
   const top = asc.map((x) => ({ x: new Date(x.date).getTime(), y: conv(Math.max(...x.sets.map((z) => z.w))) }));
   const eff = asc.map((x) => ({ x: new Date(x.date).getTime(), y: avgEffort(x.sets) ?? 0 }));
   const best = h.length ? Math.max(...h.map((x) => sessionE1rm(x.sets))) : 0;
-  return `<header class="page-head"><button class="iconbtn" data-back aria-label="Back">${icon('back')}</button><h1 class="h-sm">${esc(ex.name)}</h1></header>
+  return `<header class="page-head"><button class="iconbtn" data-back="#/progress" aria-label="Back">${icon('back')}</button><h1 class="h-sm">${esc(ex.name)}</h1></header>
   <p class="muted sm">${esc(EQUIP[ex.eq].label)}${EQUIP[ex.eq].brand ? ' · ' + EQUIP[ex.eq].brand : ''} · ${ex.range[0]}–${ex.range[1]} reps · step ${ex.step} kg ${ex.notes ? ' · ⚙ ' + esc(ex.notes) : ''}</p>
   <div class="sug ${{ increase: 't-up', decrease: 't-down', 'add-rep': 't-rep', repeat: 't-same', start: 't-start', comeback: 't-start' }[s.action]}"><div class="sug-l">Next time: ${esc(s.label)}${s.weight != null ? ` · ${wLabel(s.weight)} × ${s.target}` : ''}</div><div class="sug-r">${esc(s.reason)}</div></div>
   <div class="row gap"><button class="btn ghost grow" data-act="exSettingsBtn" data-id="${id}">${icon('gear')} Machine settings</button></div>
@@ -149,7 +149,7 @@ export function viewSession(id, justDone) {
       <div class="li-s">vol ${Math.round(conv(vol))} ${units()} · avg ${fmtE(avgEffort(e.sets))}${dPct != null ? ` · <span class="${dPct > 0 ? 'good' : dPct < 0 ? 'bad' : ''}">${dPct > 0 ? '+' : ''}${dPct}% vs last</span>` : ' · first time'}</div></div>${icon('chev')}</button>
       ${chips(e.sets)}${e.note ? `<div class="hnote">${icon('edit')} ${esc(e.note)}</div>` : ''}</div>`;
   }).join('');
-  return `<header class="page-head"><button class="iconbtn" data-go="#/progress" aria-label="Back">${icon('back')}</button><h1 class="h-sm">${esc(s.name)}</h1></header>
+  return `<header class="page-head"><button class="iconbtn" data-back="#/progress" aria-label="Back">${icon('back')}</button><h1 class="h-sm">${esc(s.name)}</h1></header>
   ${justDone ? `<div class="card done-card"><div class="big-ic">${icon('check')}</div><h2>Workout saved</h2><p class="muted">${prs.length ? `New bests: ${esc(prs.join(', '))}. ` : ''}Your next targets are ready for each exercise.</p></div>` : ''}
   <p class="muted sm">${fmtDay(s.date)} · ${new Date(s.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${fmtDur(s.duration)}</p>
   <div class="stats"><div class="stat"><span>Sets</span><b>${sm.sets}</b></div><div class="stat"><span>Volume</span><b>${Math.round(conv(sm.volume))}<small>${units()}</small></b></div><div class="stat"><span>Avg effort</span><b class="eff ${effortClass(Math.round(sm.avg ?? 0))}">${fmtE(sm.avg)}</b></div></div>
@@ -159,3 +159,45 @@ export function viewSession(id, justDone) {
   <button class="btn ghost danger-text wide" data-act="delSession" data-id="${s.id}">${icon('trash')} Delete this workout</button>`;
 }
 on({ delSession: (el) => confirmSheet('Delete workout?', 'It will be removed from history and progression.', 'Delete', () => { state.sessions = state.sessions.filter((x) => x.id !== el.dataset.id); save(true); nav('#/progress'); }) });
+
+// ---------- Overall strength trend (Today screen) ----------
+// Each exercise's estimated 1-rep max (combines weight, reps and reps-in-reserve) is compared with the
+// first time you did that exercise; the weekly line is the average % change across everything you trained.
+export function strengthTrend(weeks = 12) {
+  const byEx = {};
+  for (const s of state.sessions) for (const e of s.entries) {
+    const v = sessionE1rm(e.sets);
+    if (v > 0) (byEx[e.exId] ||= []).push({ t: new Date(s.date).getTime(), v });
+  }
+  const ids = Object.keys(byEx).filter((id) => byEx[id].length >= 1);
+  if (!ids.length) return null;
+  for (const id of ids) byEx[id].sort((a, b) => a.t - b.t);
+  const ws0 = weekStart().getTime();
+  const pts = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const a = ws0 - i * 7 * 864e5, b = a + 7 * 864e5;
+    const ch = [];
+    for (const id of ids) {
+      const inWeek = byEx[id].filter((x) => x.t >= a && x.t < b);
+      if (!inWeek.length) continue;
+      const base = byEx[id][0].v;
+      ch.push((Math.max(...inWeek.map((x) => x.v)) / base - 1) * 100);
+    }
+    if (ch.length) pts.push({ x: a + 3.5 * 864e5, y: Math.round((ch.reduce((p, c) => p + c, 0) / ch.length) * 10) / 10, label: `${ch.length} exercise${ch.length > 1 ? 's' : ''}` });
+  }
+  // per exercise: first ever vs latest
+  const per = ids.filter((id) => byEx[id].length >= 2).map((id) => ({ id, pct: (byEx[id][byEx[id].length - 1].v / byEx[id][0].v - 1) * 100 }));
+  const avg = per.length ? per.reduce((p, c) => p + c.pct, 0) / per.length : null;
+  const up = per.filter((p) => p.pct > 0.5).length, down = per.filter((p) => p.pct < -0.5).length;
+  return { pts, avg, up, down, n: per.length };
+}
+
+export function strengthCard() {
+  const t = strengthTrend();
+  if (!t || !t.pts.length) return '';
+  const sign = (v) => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10) + '%';
+  return `<div class="card"><div class="card-h"><h2>Strength trend</h2><button class="linkbtn sm" data-go="#/progress">Details</button></div>
+    ${t.avg != null ? `<div class="headline"><b class="${t.avg >= 0 ? 'good' : 'bad'}">${sign(t.avg)}</b><span>average across ${t.n} exercise${t.n > 1 ? 's' : ''} since you started · ${t.up} up, ${t.down} down</span></div>` : ''}
+    ${t.pts.length >= 2 ? lineChart(t.pts, { unit: '%', fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + '%', ariaLabel: 'Average strength change by week' }) : '<p class="muted sm">Train a couple more weeks to see the trend line.</p>'}
+    <p class="hint">Each exercise's weight and reps (and reps left in the tank) are turned into an estimated one-rep max, compared with the first time you did it, then averaged across everything you trained that week.</p></div>`;
+}

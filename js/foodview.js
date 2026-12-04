@@ -3,7 +3,7 @@ import { state, save, latestBoditrax, weekKey, sessionsInWeek, weekStart } from 
 import { DAYS, DAY_NAMES } from './data.js';
 import { bmr, targets, LIFESTYLE, GOALS, generatePlan, swapMeal, shoppingList, recipeMacros } from './nutrition.js';
 import { RECIPES, DIETS } from './food.js';
-import { esc, on, render, toast, icon, sheet } from './ui.js';
+import { esc, on, render, toast, icon, sheet, heightField, weightField, readHeight, readWeight, fmtBodyWeight } from './ui.js';
 
 let dayTab = (new Date().getDay() + 6) % 7;
 let showList = false;
@@ -46,9 +46,9 @@ export function viewFood() {
     <div class="form grid2">
       <label>Sex (for BMR formula)<select data-on="prof" data-k="sex"><option value="male" ${p.sex === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.sex === 'female' ? 'selected' : ''}>Female</option></select></label>
       <label>Age<input type="number" inputmode="numeric" data-on="prof" data-k="age" value="${p.age ?? ''}" placeholder="e.g. 32"></label>
-      <label>Height (cm)<input type="number" inputmode="decimal" data-on="prof" data-k="heightCm" value="${p.heightCm ?? ''}" placeholder="e.g. 180"></label>
-      <label>Weight (kg)<input type="number" inputmode="decimal" data-on="prof" data-k="weightKg" value="${c.b?.weight ?? p.weightKg ?? ''}" ${c.b?.weight ? 'disabled' : ''} placeholder="e.g. 80"></label>
     </div>
+    <div class="grid2 mt hw">${heightField('fd-h', p.heightCm, state.settings.heightUnit)}
+      ${c.b?.weight ? `<div class="ufield"><div class="ufield-h"><span>Weight</span></div><div class="pair static">${fmtBodyWeight(c.b.weight, state.settings.bodyUnit)}</div></div>` : weightField('fd-w', p.weightKg, state.settings.bodyUnit)}</div>
     ${c.b?.weight ? `<p class="hint">Weight${c.b.bmr ? ', BMR' : ''}${c.b.ffm ? ', fat-free mass' : ''} taken from your latest Boditrax reading.</p>` : ''}
     <label class="mt">Day-to-day activity (outside the gym)<select data-on="prof" data-k="lifestyle">${Object.entries(LIFESTYLE).map(([k, v]) => `<option value="${k}" ${p.lifestyle === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
   </div>
@@ -100,7 +100,7 @@ on({
   prof: (el) => {
     const k = el.dataset.k; let v = el.value;
     if (['age', 'heightCm', 'weightKg'].includes(k)) v = v === '' ? null : parseFloat(v);
-    state.profile[k] = v; save();
+    state.profile[k] = v; if (k === 'sex') state.profile.sexSet = true; save();
     if (el.tagName === 'SELECT' || el._commit) render();
   },
   setGoal: (el) => { state.profile.goal = el.dataset.k; save(); render(); },
@@ -130,4 +130,10 @@ on({
 });
 
 import { INGREDIENTS } from './food.js';
+// height / weight fields on the Food page save when you leave them
+document.addEventListener('change', (e) => {
+  const id = e.target.id || '';
+  if (id.startsWith('fd-h-')) { const cm = readHeight('fd-h'); if (cm) { state.profile.heightCm = cm; save(); render(); } }
+  if (id.startsWith('fd-w-')) { const kg = readWeight('fd-w'); if (kg) { state.profile.weightKg = kg; save(); render(); } }
+});
 const INGREDIENT_NAME = (k) => INGREDIENTS[k]?.name || k;

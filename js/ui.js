@@ -1,4 +1,4 @@
-import { state } from './store.js';
+import { state, save as saveState } from './store.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const LB = 2.20462;
@@ -49,6 +49,15 @@ let renderFn = () => {};
 export function setRender(fn) { renderFn = fn; }
 export function render() { renderFn(); }
 export function nav(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+// In-app history so Back returns to wherever you came from
+export const navStack = [];
+let replacing = false;
+export function trackNav(h) {
+  if (replacing) { replacing = false; navStack[navStack.length - 1] = h; return; }
+  if (navStack.length >= 2 && navStack[navStack.length - 2] === h) navStack.pop(); else navStack.push(h);
+}
+export function navReplace(hash) { replacing = true; location.replace(hash); }
+export function goBack(fallback = '#/today') { if (navStack.length > 1) history.back(); else nav(fallback); }
 
 // ---------- sheet ----------
 let sheetClose = null;
@@ -134,3 +143,53 @@ export function beep() {
     });
   } catch {}
 }
+
+// ---------- body measurements (height cm / ft-in, body weight kg / st-lb) ----------
+const r1 = (x) => Math.round(x * 10) / 10;
+export function cmToFtIn(cm) { let tin = cm / 2.54, ft = Math.floor(tin / 12), inch = Math.round(tin - ft * 12); if (inch === 12) { ft++; inch = 0; } return { ft, inch }; }
+export function kgToStLb(kg) { const lb = kg * 2.20462; let st = Math.floor(lb / 14), l = r1(lb - st * 14); if (l >= 14) { st++; l = 0; } return { st, lb: l }; }
+export function fmtHeight(cm, unit) { if (!cm) return '–'; if (unit === 'ft') { const { ft, inch } = cmToFtIn(cm); return `${ft}′ ${inch}″`; } return `${Math.round(cm)} cm`; }
+export function fmtBodyWeight(kg, unit) { if (!kg) return '–'; if (unit === 'st') { const { st, lb } = kgToStLb(kg); return `${st} st ${lb} lb`; } return `${r1(kg)} kg`; }
+
+/** Height field with its own cm / ft-in toggle. `id` prefixes the inputs. */
+export function heightField(id, cm, unit) {
+  const seg = `<div class="seg xs">${[['cm', 'cm'], ['ft', 'ft in']].map(([v, l]) => `<button type="button" class="${unit === v ? 'sel' : ''}" data-act="unitToggle" data-u="heightUnit" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const inputs = unit === 'ft'
+    ? (() => { const v = cm ? cmToFtIn(cm) : { ft: '', inch: '' }; return `<div class="pair"><input id="${id}-ft" type="number" inputmode="numeric" value="${v.ft}" placeholder="5"><span>ft</span><input id="${id}-in" type="number" inputmode="numeric" value="${v.inch}" placeholder="11"><span>in</span></div>`; })()
+    : `<div class="pair"><input id="${id}-cm" type="number" inputmode="decimal" value="${cm ? Math.round(cm) : ''}" placeholder="180"><span>cm</span></div>`;
+  return `<div class="ufield"><div class="ufield-h"><span>Height</span>${seg}</div>${inputs}</div>`;
+}
+export function weightField(id, kg, unit, note = '') {
+  const seg = `<div class="seg xs">${[['kg', 'kg'], ['st', 'st lb']].map(([v, l]) => `<button type="button" class="${unit === v ? 'sel' : ''}" data-act="unitToggle" data-u="bodyUnit" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const inputs = unit === 'st'
+    ? (() => { const v = kg ? kgToStLb(kg) : { st: '', lb: '' }; return `<div class="pair"><input id="${id}-st" type="number" inputmode="numeric" value="${v.st}" placeholder="12"><span>st</span><input id="${id}-lb" type="number" inputmode="decimal" value="${v.lb}" placeholder="7"><span>lb</span></div>`; })()
+    : `<div class="pair"><input id="${id}-kg" type="number" inputmode="decimal" value="${kg ? r1(kg) : ''}" placeholder="80"><span>kg</span></div>`;
+  return `<div class="ufield"><div class="ufield-h"><span>Weight</span>${seg}</div>${inputs}${note ? `<div class="hint">${note}</div>` : ''}</div>`;
+}
+const num = (id) => { const el = document.getElementById(id); if (!el || el.value === '') return null; const n = parseFloat(el.value.replace(',', '.')); return Number.isNaN(n) ? null : n; };
+export function readHeight(id) {
+  if (document.getElementById(id + '-cm')) { const c = num(id + '-cm'); return c && c > 50 && c < 260 ? c : null; }
+  const ft = num(id + '-ft'), inch = num(id + '-in') || 0;
+  if (ft == null) return null;
+  const c = (ft * 12 + inch) * 2.54; return c > 50 && c < 260 ? Math.round(c * 10) / 10 : null;
+}
+export function readWeight(id) {
+  if (document.getElementById(id + '-kg')) { const k = num(id + '-kg'); return k && k > 20 && k < 400 ? k : null; }
+  const st = num(id + '-st'), lb = num(id + '-lb') || 0;
+  if (st == null) return null;
+  const k = (st * 14 + lb) / 2.20462; return k > 20 && k < 400 ? Math.round(k * 10) / 10 : null;
+}
+
+// switching a height/weight unit keeps what was typed
+on({
+  unitToggle: (el) => {
+    const box = el.closest('.ufield'); const inp = box.querySelector('input');
+    const id = inp.id.replace(/-(cm|ft|in|kg|st|lb)$/, '');
+    const v = el.dataset.v;
+    let html;
+    if (el.dataset.u === 'heightUnit') { const cm = readHeight(id); state.settings.heightUnit = v; html = heightField(id, cm, v); }
+    else { const kg = readWeight(id); state.settings.bodyUnit = v; html = weightField(id, kg, v, box.querySelector('.hint')?.innerHTML || ''); }
+    saveState();
+    box.outerHTML = html;
+  },
+});

@@ -1,12 +1,14 @@
 import { state, save, getRoutine, todaysPlan, nextPlanned, sessionsInWeek, boditraxDue, boditraxReminderDay, dayKey, replaceState, resetState, requestPersist, getEx, isoDate } from './store.js';
 import { DAYS, DAY_NAMES, SLOTS } from './data.js';
 import { planOptions } from './splits.js';
-import { esc, on, actions, setRender, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDur, fmtDay, sheetOpen } from './ui.js';
+import { esc, on, actions, setRender, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDur, fmtDay, sheetOpen, trackNav, goBack } from './ui.js';
 import { viewWorkout, restBar, ensureTicker, startEmpty, sessionSummary } from './workout.js';
 import { viewRoutines, viewRoutineEdit, startSheet, musclesOf, estMinutes, daysOff } from './routines.js';
-import { viewProgress, viewExercise, viewSession, viewComeback } from './progress.js';
-import { viewBody, viewBodyForm, openBoditraxPrompt } from './body.js';
+import { viewProgress, viewExercise, viewSession, viewComeback, strengthCard } from './progress.js';
+import { viewBody, viewBodyForm, openBoditraxPrompt, bodyChangeCard } from './body.js';
 import { viewFood } from './foodview.js';
+import { shouldShowSetup, openSetup } from './onboard.js';
+import { viewSettings } from './settings.js';
 
 const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="lg-c"><path d="M0 0H100V37.3H58V49.3H40.8V61.4H25.7V100H0Z"/></clipPath></defs><circle cx="50" cy="50" r="50" fill="var(--accent)"/><circle cx="49.7" cy="49.5" r="31.4" fill="var(--bg)" clip-path="url(#lg-c)"/></svg>';
 
@@ -54,12 +56,8 @@ function viewToday() {
   ${comebackCard(a)}
   ${boditraxDue() ? `<div class="card alert"><div><b>Boditrax reading due</b><div class="muted">Weekly scan after ${DAY_NAMES[boditraxReminderDay()]}'s session.</div></div><button class="btn primary sm" data-go="#/body/new">Add</button></div>` : ''}
   ${hasSchedule ? `<div class="card"><div class="card-h"><h2>This week</h2><button class="linkbtn sm" data-go="#/schedule">Edit schedule</button></div>${weekStrip()}</div>` : ''}
-  <div class="quick">
-    <button class="qa" data-go="#/routines">${icon('dumbbell')}<span>Routines</span></button>
-    <button class="qa" data-act="freestyle">${icon('plus')}<span>Freestyle</span></button>
-    <button class="qa" data-go="#/body/new">${icon('body')}<span>Boditrax</span></button>
-    <button class="qa" data-go="#/food">${icon('food')}<span>Meal plan</span></button>
-  </div>
+  ${strengthCard()}
+  ${bodyChangeCard()}
   ${backupDue ? `<div class="card alert"><div><b>Back up your data</b><div class="muted">Everything lives on this phone. Save a backup to Files every few weeks.</div></div><button class="btn ghost sm" data-act="exportJson">Back up</button></div>` : ''}`;
 }
 
@@ -92,7 +90,7 @@ function viewSchedule() {
   const opts = planOptions(sch, getRoutine, getEx);
   const n = DAYS.filter((d) => sch.days[d]).length;
   const routines = [...state.routines, ...TEMPLATES];
-  return `<header class="page-head"><button class="iconbtn" data-go="#/today" aria-label="Back">${icon('back')}</button><h1>Training schedule</h1></header>
+  return `<header class="page-head"><button class="iconbtn" data-back="#/today" aria-label="Back">${icon('back')}</button><h1>Training schedule</h1></header>
   <p class="muted">Set once, it repeats every week until you change it.</p>
   <div class="card sched">${DAYS.map((d) => `<div class="sched-row"><span>${DAY_NAMES[d]}</span><div class="seg sm">${[['', 'Off'], ['am', 'AM'], ['lunch', 'Lunch'], ['pm', 'PM']].map(([v, l]) => `<button class="${(sch.days[d] || '') === v ? 'sel' : ''}" data-act="schedDay" data-d="${d}" data-v="${v}">${l}</button>`).join('')}</div></div>`).join('')}</div>
   ${n ? `<h2 class="section">Recommended splits for ${n} day${n > 1 ? 's' : ''}</h2>
@@ -125,46 +123,14 @@ on({
   assignDay: (el) => { state.schedule.assignments[el.dataset.d] = el.value; save(); },
 });
 
-// ---------- Settings ----------
-function viewSettings() {
-  const s = state.settings;
-  const segs = (key, opts) => `<div class="seg sm">${opts.map(([v, l]) => `<button class="${String(s[key]) === String(v) ? 'sel' : ''}" data-act="setSetting" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
-  return `<header class="page-head"><button class="iconbtn" data-go="#/today" aria-label="Back">${icon('back')}</button><h1>Settings</h1></header>
-  <div class="card settings">
-    <div class="set-row"><span>Theme</span>${segs('theme', [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-    <div class="set-row"><span>Units</span>${segs('units', [['kg', 'kg'], ['lb', 'lb']])}</div>
-    <div class="set-row"><span>Rest timer</span>${segs('restScale', [[0.75, 'Shorter'], [1, 'Standard'], [1.25, 'Longer']])}</div>
-    <div class="set-row"><span>Express lunch sessions</span>${segs('expressLunch', [[true, 'On'], [false, 'Off']])}</div>
-    <div class="set-row"><span>Voice logging button</span>${segs('voice', [[true, 'On'], [false, 'Off']])}</div>
-    <button class="set-row link" data-go="#/schedule"><span>Training schedule</span>${icon('chev')}</button>
-  </div>
-  <h2 class="section">Your data</h2>
-  <div class="card">
-    <p class="muted sm">Everything is stored on this phone only, with no account and no cloud. ${state.lastBackup ? 'Last backup: ' + fmtDay(state.lastBackup) + '.' : 'Not backed up yet.'}</p>
-    <div class="row gap wrap"><button class="btn ghost grow" data-act="exportJson">Back up (JSON)</button><button class="btn ghost grow" data-act="importJson">Restore backup</button><button class="btn ghost grow" data-act="exportCsv">Export sets (CSV)</button></div>
-    <input type="file" id="importFile" accept="application/json,.json" hidden>
-  </div>
-  <h2 class="section">How suggestions work</h2>
-  <div class="card prose">
-    <p><b>Double progression.</b> Each exercise has a rep range (e.g. 8–12). Keep the weight the same and add reps each session. Once every set hits the top of the range with at least 1 rep left in the tank, the weight goes up by the smallest step that machine allows and reps drop back to the bottom. Then you climb again.</p>
-    <p><b>Reps left in the tank.</b> After each set you rate it: 0 = nothing left, +1 to +3 = reps you could still have done, +4 = too easy. If you fall short of the target, the set is logged as minus the missed reps (target 8, got 5 → −3). Suggestions use the average across all sets.</p>
-    <p><b>Rules.</b> All sets at the top of the range, avg ≥ +1 → weight up. Avg ≥ +4 → bigger jump. Targets hit → add a rep. Some sets short → repeat. Short twice in a row, or avg ≤ −2 → drop a step. No progress for 3 sessions → suggests a lighter week or a different variant.</p>
-    <p><b>Struggling on a later set?</b> If you're going to miss the target by 1–2 reps, keep the weight and do what you can: that's normal fatigue and still a productive set. If you'd miss by 3 or more, drop the weight one step and hit the reps instead. The app does this for you: after a set that misses by 3+, it lowers the next set's weight to one that should land near the target.</p>
-    <p><b>Weights per set.</b> If you change weight between sets (e.g. 20 → 22.5 → 25), the app remembers each set's weight and plans the same pattern next time, shifted up or down. A drop at the end because you were tired is planned back at your top weight.</p>
-    <p><b>Coming back after a break.</b> Strength holds for about 3 weeks off, then fades. After 3–5 weeks off, weights start 8% lighter; after 5–10 weeks, 15%; longer breaks 20–30%. Your first set then recalibrates, and the app climbs two steps at a time back to your previous best.</p>
-    <p><b>Each side.</b> Single-arm and single-leg exercises log left and right separately, and progression follows your weaker side.</p>
-    <p><b>Each machine is tracked separately.</b> A cable shoulder press and a dumbbell shoulder press keep their own weights, history and suggestions.</p>
-  </div>
-  <h2 class="section">Paid connections (off)</h2>
-  <div class="card">
-    <div class="soon">${icon('heart')}<div><b>Apple Health / Fitness</b><span>Only native iPhone apps can use Apple Health, and that needs a paid Apple Developer account. Export CSV for now.</span></div></div>
-    <div class="soon">${icon('camera')}<div><b>Photo → machine recognition</b><span>Needs a Claude API key (paid, separate from Claude Pro).</span></div></div>
-    <div class="soon">${icon('sparkle')}<div><b>AI meal plans & Boditrax screenshot reading</b><span>Same — needs a Claude API key.</span></div></div>
-  </div>
-  <h2 class="section">Install on iPhone</h2>
-  <div class="card prose"><p>Open this page in <b>Safari</b> → tap <b>Share</b> → <b>Add to Home Screen</b>. It then opens full-screen like an app and works offline.</p></div>
-  <button class="btn ghost danger-text wide mt" data-act="resetAll">Erase all data</button>
-  <p class="hint center">Overload · v1.3</p>`;
+// ---------- Settings (page lives in settings.js) ----------
+function eraseStep2() {
+  const n = state.sessions.length, b = state.boditrax.length;
+  sheet(`<h3>Are you absolutely sure?</h3>
+    <p class="muted">This permanently deletes <b>${n} workout${n === 1 ? '' : 's'}</b>, <b>${b} Boditrax reading${b === 1 ? '' : 's'}</b>, your routines and settings. It can't be undone.</p>
+    <button class="btn ghost wide" data-act="eraseBackup">Back up first</button>
+    <label class="mt">Type <b>ERASE</b> to confirm<input id="erase-word" autocomplete="off" autocapitalize="characters" placeholder="ERASE"></label>
+    <div class="row gap mt"><button class="btn ghost grow" data-act="closeSheet">Cancel</button><button class="btn danger grow" data-act="eraseConfirm">Erase everything</button></div>`);
 }
 
 function download(name, text, type) {
@@ -202,7 +168,14 @@ on({
     for (const s of state.sessions) for (const e of s.entries) { const ex = getEx(e.exId); e.sets.forEach((x, i) => rows.push([s.date.slice(0, 10), s.name, ex?.name || e.exId, ex?.eq || '', i + 1, x.w, x.reps, e.target, x.effort])); }
     download(`overload-sets-${isoDate()}.csv`, rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
   },
-  resetAll: () => confirmSheet('Erase everything?', 'All workouts, routines, Boditrax readings and settings will be deleted from this phone. Back up first if unsure.', 'Erase all', () => { resetState(); applyTheme(); nav('#/today'); }),
+  rerunSetup: () => openSetup(1),
+  resetAll: () => confirmSheet('Erase everything?', 'All workouts, routines, Boditrax readings and settings will be deleted from this phone.', 'Continue', () => setTimeout(eraseStep2, 220)),
+  eraseBackup: () => { actions.exportJson(); },
+  eraseConfirm: () => {
+    const v = (document.getElementById('erase-word')?.value || '').trim().toLowerCase();
+    if (v !== 'erase') { toast('Type ERASE to confirm'); return; }
+    closeSheet(); resetState(); applyTheme(); toast('All data erased'); nav('#/today');
+  },
 });
 
 // ---------- router & shell ----------
@@ -235,7 +208,17 @@ function draw() {
   const view = document.getElementById('view');
   const keepScroll = lastHash === location.hash;
   const y = window.scrollY;
+  // horizontal chip rows keep their position across re-renders
+  const rows = keepScroll ? [...view.querySelectorAll('.chips.scroll')].map((c) => c.scrollLeft) : [];
   view.innerHTML = html;
+  view.querySelectorAll('.chips.scroll').forEach((c, i) => {
+    if (rows[i] != null) c.scrollLeft = rows[i];
+    const sel = c.querySelector('.chip.sel');
+    if (sel) {
+      const l = sel.offsetLeft - c.offsetLeft, r = l + sel.offsetWidth;
+      if (l < c.scrollLeft + 8 || r > c.scrollLeft + c.clientWidth - 8) c.scrollLeft = Math.max(0, l - (c.clientWidth - sel.offsetWidth) / 2);
+    }
+  });
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
   lastHash = location.hash;
   const a = state.active;
@@ -246,14 +229,15 @@ function draw() {
 }
 setRender(draw);
 
-window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); draw(); });
+trackNav(location.hash || '#/today');
+window.addEventListener('hashchange', () => { trackNav(location.hash); if (sheetOpen()) closeSheet(); draw(); });
 
 // delegated events
 document.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
   if (go) { e.preventDefault(); nav(go.dataset.go); return; }
   const back = e.target.closest('[data-back]');
-  if (back) { history.length > 1 ? history.back() : nav('#/progress'); return; }
+  if (back) { goBack(back.dataset.back || '#/today'); return; }
   const act = e.target.closest('[data-act]');
   if (act && actions[act.dataset.act]) { e.preventDefault(); actions[act.dataset.act](act, e); }
 });
@@ -270,6 +254,7 @@ actions.finishNow = (...args) => { const id = state.active?.id; justFinished = i
 applyTheme();
 draw();
 window.__overloadBooted = true;
+if (shouldShowSetup()) openSetup();
 try { sessionStorage.removeItem('overload-repair'); } catch {}
 ensureTicker();
 requestPersist();

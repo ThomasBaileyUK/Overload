@@ -24,7 +24,7 @@ export function openPicker(onPick) {
     <div id="pk-chips">${chips()}</div>
     <div id="pk-list" class="list">${list()}</div>
     <button class="btn ghost wide mt" data-act="customEx">${icon('plus')} Create custom exercise</button>
-    <div class="soon">${icon('camera')} <div><b>Photo → machine</b><span>Needs a paid AI connection, so it's switched off in the free version. Use the gym-zone filters above instead.</span></div></div>`, { tall: true });
+    <div class="soon">${icon('camera')} <div><b>In development: snap the machine</b><span>Soon you'll be able to photograph a machine to find it. For now, use the gym-zone filters above.</span></div></div>`, { tall: true });
   const qi = document.getElementById('pk-q');
   qi.addEventListener('input', () => { q = qi.value; document.getElementById('pk-list').innerHTML = list(); });
   const refresh = () => { document.getElementById('pk-chips').innerHTML = chips(); document.getElementById('pk-list').innerHTML = list(); };

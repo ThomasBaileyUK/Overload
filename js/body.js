@@ -1,8 +1,10 @@
 // Boditrax 2.0 readings: import from screenshots, body-part map, trends, weekly reminder.
 import { state, save, isoDate, boditraxDue, boditraxReminderDay, latestBoditrax, uid } from './store.js';
-import { BODITRAX_FIELDS, BODITRAX_GROUPS, DAY_NAMES, withBodyFat } from './data.js';
+import { BODITRAX_FIELDS, BODITRAX_GROUPS, DAY_NAMES, withBodyFat, SHORTCUT_URL } from './data.js';
 import { lineChart } from './charts.js';
+import { bodyFigure } from './figure.js';
 import { parseBoditraxScreens, parseDate } from './bdximport.js';
+import { readScreenshots } from './ocr.js';
 import { esc, on, render, nav, sheet, closeSheet, toast, confirmSheet, icon, fmtDay, actions } from './ui.js';
 
 // direction: +1 = higher is better, -1 = lower is better, 0 = neutral
@@ -30,6 +32,14 @@ function delta(cur, prev, key) {
 }
 
 // ---------- body map ----------
+// brand-styled change badge: solid cobalt = better, striped = worse, grey = no change
+function chg(cur, prev, key) {
+  if (cur == null || prev == null) return '';
+  const d = Math.round((cur - prev) * 100) / 100;
+  if (!d) return `<span class="chg neutral">±0</span>`;
+  const better = (d > 0) === (GOOD[key] > 0);
+  return `<span class="chg ${better ? 'better' : 'worse'}" title="${better ? 'better' : 'worse'} than last scan">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>`;
+}
 function side(l, r, part, showPct = true) {
   if (l == null || r == null) return '';
   const diff = Math.round((r - l) * 100) / 100;
@@ -45,14 +55,26 @@ function bodyMap(latest, prev, list) {
   const tabs = [has('m') && ['m', 'Muscle'], has('f') && ['f', 'Fat'], hasCell && ['c', 'Cellular']].filter(Boolean);
   const cell = (key, label) => {
     const v = latest[key];
-    return `<button class="bm-cell ${metric === key ? 'sel' : ''}" data-act="bdxMetric" data-k="${key}"><span>${label}</span><b>${v != null ? fmtV(v) : '–'}${v != null && mapTab !== 'c' ? '<small>kg</small>' : ''}</b>${delta(v, prev?.[key], key)}</button>`;
+    return `<button class="bm-cell ${metric === key ? 'sel' : ''}" data-act="bdxMetric" data-k="${key}"><span>${label}</span><b>${v != null ? fmtV(v) : '–'}${v != null && mapTab !== 'c' ? '<small>kg</small>' : ''}</b>${chg(v, prev?.[key], key)}</button>`;
   };
   let grid, notes = '';
+  const toneOf = (key) => {
+    const v = latest[key], pv = prev?.[key];
+    if (v == null) return 'none';
+    if (pv == null || Math.abs(v - pv) < 1e-9) return 'neutral';
+    return (v > pv) === (GOOD[key] > 0) ? 'better' : 'worse';
+  };
+  const reg = (key) => (latest[key] == null ? null : { key, tone: toneOf(key), selected: metric === key });
   if (mapTab === 'c') {
-    grid = `<div class="bm-grid c">${cell('ciTorsoL', 'Left torso')}${cell('ciTorsoR', 'Right torso')}${cell('ciArmL', 'Left arm')}${cell('ciArmR', 'Right arm')}${cell('ciTorsoLow', 'Lower torso')}${cell('ciLegL', 'Left leg')}${cell('ciLegR', 'Right leg')}</div>`;
+    grid = `<div class="bm-layout"><div class="bm-col">${cell('ciArmL', 'Left arm')}${cell('ciTorsoL', 'Left torso')}${cell('ciLegL', 'Left leg')}</div>
+      <div class="bm-fig">${bodyFigure(state.profile.sex, { armL: reg('ciArmL'), armR: reg('ciArmR'), legL: reg('ciLegL'), legR: reg('ciLegR'), core: reg('ciTorsoLow') || reg('cellular') })}${cell('ciTorsoLow', 'Lower torso')}</div>
+      <div class="bm-col">${cell('ciArmR', 'Right arm')}${cell('ciTorsoR', 'Right torso')}${cell('ciLegR', 'Right leg')}</div></div>`;
   } else {
     const p = mapTab;
-    grid = `<div class="bm-grid">${cell(p + 'ArmL', 'Left arm')}${cell(p + 'Core', 'Core')}${cell(p + 'ArmR', 'Right arm')}${cell(p + 'LegL', 'Left leg')}<div class="bm-mid">${icon('body')}</div>${cell(p + 'LegR', 'Right leg')}</div>`;
+    grid = `<div class="bm-layout"><div class="bm-col">${cell(p + 'ArmL', 'Left arm')}${cell(p + 'LegL', 'Left leg')}</div>
+      <div class="bm-fig">${bodyFigure(state.profile.sex, { armL: reg(p + 'ArmL'), armR: reg(p + 'ArmR'), legL: reg(p + 'LegL'), legR: reg(p + 'LegR'), core: reg(p + 'Core') })}${cell(p + 'Core', 'Core')}</div>
+      <div class="bm-col">${cell(p + 'ArmR', 'Right arm')}${cell(p + 'LegR', 'Right leg')}</div></div>
+      ${prev ? `<div class="fig-key"><span><i class="sw better"></i>better than last scan</span><span><i class="sw worse"></i>worse</span><span><i class="sw neutral"></i>no change</span></div>` : ''}`;
     const lines = [side(latest[p + 'ArmL'], latest[p + 'ArmR'], 'Arms', p === 'm'), side(latest[p + 'LegL'], latest[p + 'LegR'], 'Legs', p === 'm')].filter(Boolean);
     if (p === 'f' && latest.fCore != null && latest.fatMass) lines.push(`<li>${Math.round((latest.fCore / latest.fatMass) * 100)}% of your fat is around your core</li>`);
     // a consistent gap of 5%+ across the last two scans is worth acting on
@@ -103,7 +125,7 @@ export function viewBody() {
 on({ bdxMetric: (el) => { metric = el.dataset.k; render(); setTimeout(() => document.querySelector('.chart, .chart-empty')?.closest('.card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } });
 
 // ---------- form ----------
-const SHORTCUT_STEPS = `<ol class="steps">
+export const SHORTCUT_STEPS = `<ol class="steps">
   <li>Open the <b>Shortcuts</b> app → <b>+</b>. Name it <b>Boditrax → Overload</b>.</li>
   <li>Add the action <b>Select Photos</b>, tap its arrow and turn on <b>Select Multiple</b>.</li>
   <li>Add <b>Repeat with Each</b> (it uses the Photos automatically).</li>
@@ -118,18 +140,21 @@ export function viewBodyForm(id) {
   const field = (f) => `<label><span>${esc(f.label)}${f.unit ? ` <span class="muted">(${f.unit})</span>` : ''}${f.calc ? ' <span class="pill">auto</span>' : ''}</span><input type="text" inputmode="decimal" data-k="${f.key}" value="${v(f.key)}" placeholder="${f.calc ? 'calculated' : last && last[f.key] != null && !r ? 'last ' + last[f.key] : ''}"></label>`;
   if (!r) seen = new Set();
   const groupOpen = (g) => r && BODITRAX_FIELDS.some((f) => f.group === g && r[f.key] != null);
-  return `<header class="page-head"><button class="iconbtn" data-go="#/body" aria-label="Back">${icon('back')}</button><h1>${r ? 'Edit reading' : 'New Boditrax reading'}</h1></header>
+  return `<header class="page-head"><button class="iconbtn" data-back="#/body" aria-label="Back">${icon('back')}</button><h1>${r ? 'Edit reading' : 'New Boditrax reading'}</h1></header>
   ${r ? '' : `<div class="card import"><div class="card-h"><h2>${icon('camera')} Import from screenshots</h2></div>
     <p class="sm"><b>Screenshot these in the Virgin Active app:</b> Your Latest Scan (top, then scroll for the rest), then tap into <b>Muscle</b>, <b>Fat</b> and <b>Water</b>. Optional: <b>Physique Score</b> for your body type. The other detail screens repeat the main table, so skip them.</p>
-    <div class="grp">All at once (recommended)</div>
-    <p class="sm">Run the <b>Boditrax → Overload</b> Shortcut, pick all the screenshots, come back and tap Paste.</p>
-    <details class="inline"><summary>Set up the Shortcut (2 min, once)</summary>${SHORTCUT_STEPS}</details>
-    <div class="grp">Or one at a time</div>
-    <p class="sm">Open a screenshot in <b>Photos</b>, press and hold on the text → <b>Select All</b> → <b>Copy</b>, then Paste here. Each paste adds to the form.</p>
-    <button class="btn primary wide" data-act="bdxPaste">Paste results</button>
-    <details class="mt"><summary>Paste didn't work? Paste into a box instead</summary><textarea id="bdx-raw" rows="4" placeholder="Press and hold here → Paste"></textarea><button class="btn ghost wide mt" data-act="bdxParseBox">Read numbers</button></details>
+    <button class="btn primary wide" data-act="bdxPick">${icon('camera')} Choose screenshots</button>
+    <input type="file" id="bdx-files" accept="image/*" multiple hidden>
+    <p class="hint">Pick them all at once from Photos. The app reads them on your phone; the first time it downloads its text reader (about 5 MB), so do that on Wi-Fi.</p>
+    <details class="mt"><summary>Other ways: paste text or use the Shortcut</summary>
+      <p class="sm"><b>Shortcut:</b> run <b>Boditrax → Overload</b>, pick the screenshots, then tap Paste results.</p>
+      ${SHORTCUT_URL ? `<a class="btn ghost wide" href="${SHORTCUT_URL}" target="_blank" rel="noopener">${icon('plus')} Add the Shortcut to your iPhone</a>` : `<details class="inline"><summary>Set up the Shortcut (2 min, once)</summary>${SHORTCUT_STEPS}</details>`}
+      <p class="sm mt"><b>One at a time:</b> open a screenshot in Photos, press and hold on the text → Select All → Copy, then Paste results.</p>
+      <button class="btn ghost wide" data-act="bdxPaste">Paste results</button>
+      <textarea id="bdx-raw" rows="3" class="mt" placeholder="…or press and hold here → Paste, then tap Read numbers"></textarea><button class="btn ghost wide mt" data-act="bdxParseBox">Read numbers</button>
+    </details>
     <div id="bdx-status"></div>
-    <p class="hint">Text recognition happens on your iPhone; nothing is uploaded. The Change column is ignored; body fat %, muscle % and the water split are calculated. Cellular Integrity by body part is a diagram that can't be read reliably, so type those 7 numbers in by hand if you want them.</p></div>`}
+    <p class="hint">Nothing is uploaded. The Change column is ignored; body fat %, muscle % and the water split are calculated. Cellular Integrity by body part is a diagram that can't be read reliably, so type those 7 numbers in by hand if you want them.</p></div>`}
   <div class="card form" id="bdx-form">
     <label>Date<input type="date" id="bdx-date" value="${r ? r.date : isoDate()}"></label>
     <div class="grid2">${BODITRAX_FIELDS.filter((f) => !f.group && (!f.legacy || (r && r[f.key] != null))).map(field).join('')}
@@ -176,7 +201,28 @@ function fillFromText(text) {
   toast(`Filled ${n} value${n > 1 ? 's' : ''}`, 2500);
 }
 
+function ocrStatus(html) { const st = document.getElementById('bdx-status'); if (st) st.innerHTML = html; }
 on({
+  bdxPick: () => {
+    const inp = document.getElementById('bdx-files');
+    inp.value = '';
+    inp.onchange = async () => {
+      const files = [...inp.files];
+      if (!files.length) return;
+      const btn = document.querySelector('[data-act=bdxPick]'); if (btn) btn.disabled = true;
+      try {
+        const text = await readScreenshots(files, ({ step, i, n, pct }) => {
+          const total = step === 'download' ? pct : (i + pct) / n;
+          ocrStatus(`<div class="ocr"><div class="ocr-t">${step === 'download' ? 'Getting the text reader ready…' : `Reading screenshot ${i + 1} of ${n}…`}</div><div class="ocr-bar"><div style="width:${Math.round(total * 100)}%"></div></div></div>`);
+        });
+        ocrStatus('');
+        fillFromText(text);
+      } catch (e) {
+        ocrStatus(`<div class="coach">${icon('x')} ${e.message === 'offline' ? "Couldn't download the text reader. Connect to the internet and try again, or use Paste below." : "Couldn't read those screenshots. Try again, or use Paste below."}</div>`);
+      } finally { if (btn) btn.disabled = false; }
+    };
+    inp.click();
+  },
   bdxPaste: async () => {
     try {
       const t = await navigator.clipboard.readText();
@@ -204,3 +250,32 @@ on({
   },
   bdxDelete: (el) => confirmSheet('Delete reading?', 'This removes it from your trends.', 'Delete', () => { state.boditrax = state.boditrax.filter((x) => x.id !== el.dataset.id); save(true); nav('#/body'); }),
 });
+
+// ---------- Boditrax changes at a glance (Today screen) ----------
+let changeBase = 'last';
+const CHANGE_KEYS = ['score', 'weight', 'muscleMass', 'fatMass', 'fatPct', 'ffm', 'waterKg', 'visceral', 'bmr', 'metAge', 'cellular', 'bone', 'legScore'];
+export function bodyChangeCard() {
+  const list = state.boditrax.slice().sort((a, b) => b.date.localeCompare(a.date));
+  if (list.length < 2) return '';
+  const latest = list[0], base = changeBase === 'first' ? list[list.length - 1] : list[1];
+  const rows = CHANGE_KEYS.filter((k) => latest[k] != null && base[k] != null && base[k] !== 0).map((k) => {
+    const d = latest[k] - base[k], pct = (d / Math.abs(base[k])) * 100;
+    const g = GOOD[k] || 0;
+    const tone = Math.abs(d) < 1e-9 ? 'flat' : g === 0 ? 'neutral' : (d > 0) === (g > 0) ? 'better' : 'worse';
+    return { k, d, pct, tone };
+  });
+  if (!rows.length) return '';
+  const max = Math.max(5, ...rows.map((r) => Math.abs(r.pct)));
+  const better = rows.filter((r) => r.tone === 'better').length, worse = rows.filter((r) => r.tone === 'worse').length;
+  const unit = (k) => (k === 'fatPct' ? ' pts' : FIELD[k].unit && FIELD[k].unit !== '%' ? ' ' + FIELD[k].unit : '');
+  const fmtD = (r) => `${r.d > 0 ? '+' : r.d < 0 ? '−' : '±'}${Math.abs(Math.round(r.d * 100) / 100)}${unit(r.k)}`;
+  return `<div class="card"><div class="card-h"><h2>Body changes</h2><button class="linkbtn sm" data-go="#/body">Details</button></div>
+    ${list.length > 2 ? `<div class="seg sm mb">${[['last', 'vs last scan'], ['first', 'vs first scan']].map(([v, l]) => `<button class="${changeBase === v ? 'sel' : ''}" data-act="bdxBase" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
+    <p class="muted sm">${fmtDay(base.date)} → ${fmtDay(latest.date)}</p>
+    <div class="headline"><b class="good">${better} better</b><b class="bad">${worse} worse</b><span>${rows.length - better - worse} neutral or unchanged</span></div>
+    <div class="dbars">${rows.map((r) => `<div class="dbar ${r.tone}"><span class="dbar-l">${esc(FIELD[r.k].label)}${r.k === 'fatPct' ? ' %' : ''}</span>
+      <div class="dbar-track"><div class="dbar-mid"></div><div class="dbar-fill" style="${r.pct >= 0 ? 'left:50%' : `right:50%`};width:${(Math.abs(r.pct) / max) * 50}%"></div></div>
+      <span class="dbar-v">${fmtD(r)}</span></div>`).join('')}</div>
+    <p class="hint">Bars show the % change for each measurement. <span class="lg better">■</span> better <span class="lg worse">■</span> worse <span class="lg neutral">■</span> neither (e.g. weight, BMI). Values beside each bar are the actual change.</p></div>`;
+}
+on({ bdxBase: (el) => { changeBase = el.dataset.v; render(); } });

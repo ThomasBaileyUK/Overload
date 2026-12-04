@@ -2,7 +2,7 @@
 import { state, save, getEx, getRoutine, historyFor, variantsOf, uid, boditraxDue, setExSetting, todaysPlan } from './store.js';
 import { suggest, warmups, fmtE, avgEffort, afterSet } from './progression.js';
 import { parseSet, speechSupported, listen } from './voice.js';
-import { esc, wLabel, dispW, toKg, stepWeight, dispStep, fmtEffort, effortClass, clock, icon, on, render, nav, sheet, closeSheet, updateSheet, toast, confirmSheet, unlockAudio, beep, units, actions } from './ui.js';
+import { navReplace, esc, wLabel, dispW, toKg, stepWeight, dispStep, fmtEffort, effortClass, clock, icon, on, render, nav, sheet, closeSheet, updateSheet, toast, confirmSheet, unlockAudio, beep, units, actions } from './ui.js';
 import { EQUIP } from './data.js';
 import { openPicker } from './picker.js';
 import { openBoditraxPrompt } from './body.js';
@@ -376,7 +376,7 @@ on({
     state.sessions.push(session);
     state.active = null;
     save(true); closeSheet();
-    nav('#/session/' + session.id);
+    navReplace('#/session/' + session.id);
     setTimeout(() => { if (boditraxDue()) openBoditraxPrompt(); }, 450);
   },
 });

@@ -267,3 +267,6 @@ export function withBodyFat(r) {
   if (icw > 0 && ecw > 0) out.ecwPct = r1((ecw / (icw + ecw)) * 100);
   return out;
 }
+
+// Once the Boditrax → Overload Shortcut is shared from an iPhone (Share → Copy iCloud Link), paste the link here.
+export const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/d5fe663ee5d34992a04e345899c4e84c';

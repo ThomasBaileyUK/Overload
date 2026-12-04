@@ -5,7 +5,8 @@ const KEY = 'overload:v1';
 
 const DEFAULT = () => ({
   v: 1,
-  settings: { units: 'kg', theme: 'system', expressLunch: true, restScale: 1, voice: true },
+  settings: { units: 'kg', theme: 'system', expressLunch: true, restScale: 1, voice: true, heightUnit: 'cm', bodyUnit: 'kg' },
+  onboarding: { dismissed: false, done: false },
   profile: { sex: 'male', age: null, heightCm: null, lifestyle: 'light', goal: 'lean-gain' },
   schedule: { days: {}, splitName: null, assignments: {}, updatedAt: null },
   routines: [],
@@ -28,7 +29,7 @@ function load() {
     if (!raw) return DEFAULT();
     const s = JSON.parse(raw);
     const d = DEFAULT();
-    return { ...d, ...s, settings: { ...d.settings, ...s.settings }, profile: { ...d.profile, ...s.profile }, schedule: { ...d.schedule, ...s.schedule }, mealPrefs: { ...d.mealPrefs, ...s.mealPrefs } };
+    return { ...d, ...s, settings: { ...d.settings, ...s.settings }, profile: { ...d.profile, ...s.profile }, schedule: { ...d.schedule, ...s.schedule }, mealPrefs: { ...d.mealPrefs, ...s.mealPrefs }, onboarding: { ...d.onboarding, ...s.onboarding } };
   } catch (e) {
     console.error('load failed', e);
     return DEFAULT();
@@ -132,3 +133,8 @@ export function boditraxDue(d = new Date()) {
   return done;
 }
 export function latestBoditrax() { return state.boditrax.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null; }
+
+// ---------- first-launch setup ----------
+export function bodyWeightKg() { return latestBoditrax()?.weight || state.profile.weightKg || null; }
+export function profileDone() { const p = state.profile; return !!(p.age && p.heightCm && bodyWeightKg()); }
+export function scheduleDone() { return DAYS.some((d) => state.schedule.days[d]); }
